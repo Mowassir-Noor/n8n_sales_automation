@@ -22,8 +22,9 @@ function fixAddressLineBreak(body) {
 function complianceIssues(lead, suppression) {
   lead = lead || {};
   const freeDomains = ['gmail.com', 'hotmail.com', 'yahoo.com', 'outlook.com', 'yandex.com', 'icloud.com'];
-  // Every country the admin can pick in Settings 'Target Countries' (WF0 only searches the picked ones).
-  const allowedCountries = ['turkey', 'türkiye', 'turkiye', 'bangladesh', 'vietnam', 'viet nam', 'malaysia', 'brazil', 'brasil'];
+  // Every country the admin can pick in Settings 'Target Countries' (WF0 only searches the picked ones), plus the EU
+  // countries where WF0 finds brands and importers.
+  const allowedCountries = ['turkey', 'türkiye', 'turkiye', 'bangladesh', 'vietnam', 'viet nam', 'malaysia', 'brazil', 'brasil', 'austria', 'belgium', 'bulgaria', 'croatia', 'cyprus', 'czechia', 'czech republic', 'denmark', 'estonia', 'finland', 'france', 'germany', 'greece', 'hungary', 'ireland', 'italy', 'latvia', 'lithuania', 'luxembourg', 'malta', 'netherlands', 'the netherlands', 'poland', 'portugal', 'romania', 'slovakia', 'slovenia', 'spain', 'sweden'];
 
   // Suppression tab: emails and domains that must never be contacted (İYS "ret" opt-outs, manual do-not-contact, bounces).
   const supp = (suppression || []).filter(r => r && (r.Email || r.Domain));
@@ -70,7 +71,7 @@ function checkDraft(input) {
   const lead = args.lead || {};
   // Language follows the company's country, not its website: Turkey = Turkish, everywhere else English.
   const isTr = ['turkey', 'türkiye', 'turkiye'].includes(String(lead.Country || '').trim().toLowerCase());
-  const brand = /^(marka|brand)$/i.test(String(lead.Segment || '').trim());
+  const brand = /^(marka|brand|İthalatçı|importer)$/i.test(String(lead.Segment || '').trim()); // importers get the brand template
 
   const blocked = complianceIssues(lead, args.suppression);
   const reasons = [];

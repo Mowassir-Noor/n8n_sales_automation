@@ -1,7 +1,8 @@
 const leads = $('Limit 20').all();
 const freeDomains = ['gmail.com', 'hotmail.com', 'yahoo.com', 'outlook.com', 'yandex.com', 'icloud.com'];
-// Every country the admin can pick in Settings 'Target Countries' (WF0 only searches the picked ones).
-const allowedCountries = ['turkey', 'türkiye', 'turkiye', 'bangladesh', 'vietnam', 'viet nam', 'malaysia', 'brazil', 'brasil'];
+// Every country the admin can pick in Settings 'Target Countries' (WF0 only searches the picked ones), plus the EU
+// countries where WF0 finds brands and importers.
+const allowedCountries = ['turkey', 'türkiye', 'turkiye', 'bangladesh', 'vietnam', 'viet nam', 'malaysia', 'brazil', 'brasil', 'austria', 'belgium', 'bulgaria', 'croatia', 'cyprus', 'czechia', 'czech republic', 'denmark', 'estonia', 'finland', 'france', 'germany', 'greece', 'hungary', 'ireland', 'italy', 'latvia', 'lithuania', 'luxembourg', 'malta', 'netherlands', 'the netherlands', 'poland', 'portugal', 'romania', 'slovakia', 'slovenia', 'spain', 'sweden'];
 
 // Suppression tab: emails and domains that must never be contacted (İYS "ret" opt-outs, manual do-not-contact, bounces).
 const supp = $('Read Suppression').all().map(i => i.json).filter(r => r && (r.Email || r.Domain));

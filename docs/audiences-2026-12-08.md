@@ -24,6 +24,7 @@ Since 8 Dec 2026 the pipeline prospects three audiences with equal standing: **e
 
 - New class `importer` → `İthalatçı`. `excluded` now means a trader in the producing country, so an EU importer is not thrown out as a wholesaler.
 - The prompt is told what discovery found (`Found by discovery as`).
+- A company that sells its own consumer label in the EU (own stores, own online shop or EU retailers stocking it) is a brand, even when it also has its own factories or makes for other brands (Mowassir, 8 Dec 2026). It gets the brand emails, not the exporter ones.
 - Brands and importers: contact 1 is the CEO, managing director or general manager, then export manager, sustainability manager, board member (Nil's brand list, section 6). Contact 2 is the head of sustainability, CSR, compliance or quality. They now get a second-contact row (`-B`) like exporters.
 - For brands and importers `Export Volume` holds yearly revenue; the size floor (100 staff or about 5 million USD) and the 2,500-employee bespoke rule apply as before.
 

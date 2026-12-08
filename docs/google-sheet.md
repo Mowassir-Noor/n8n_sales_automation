@@ -39,7 +39,7 @@ Make `Approved` a data-validation dropdown with the four values so nobody types 
 
 Main path: `New` → `Researched` → `Drafted` → `Sent` → `Follow-up 1` → `Follow-up 2` → `Follow-up 3` → `Closed - No reply`
 
-Side exits at any point: `Research failed`, `Blocked - Compliance`, `Replied - Hot`, `Replied - Warm`, `Replied - Cold`, `Opted out`.
+Side exits at any point: `Research failed`, `Blocked - Compliance`, `Replied - Hot`, `Replied - Warm`, `Replied - Cold`, `Opted out`, `Demo booked`, `Demo done`, `Closed - Demo booked` (WF4, from a Google Calendar booking through the demo link; no automatic mail is sent at these stages).
 
 Leads added by hand need `Lead ID`, `Company`, `Website`, `Country = Turkey` and `Stage = New`; WF1 picks them up the next weekday morning.
 

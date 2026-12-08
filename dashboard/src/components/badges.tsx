@@ -13,7 +13,7 @@ export function StageBadge({ stage }: { stage: string }) {
   const s = (stage || "").trim();
   let tone: Tone = "neutral";
   if (s === "Replied - Hot") tone = "danger";
-  else if (s.startsWith("Replied")) tone = "accent";
+  else if (s.startsWith("Replied") || s.startsWith("Demo")) tone = "accent";
   else if (s === "Opted out" || s === "Blocked - Compliance" || s === "Research failed") tone = "warn";
   else if (s === "Sent" || s.startsWith("Follow-up")) tone = "ok";
   return <Badge tone={tone}>{s || "No stage"}</Badge>;

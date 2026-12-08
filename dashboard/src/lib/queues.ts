@@ -10,6 +10,7 @@ export const TZ = "Europe/Istanbul";
 export const STAGES = [
   "New", "Researched", "Drafted", "Sent", "Follow-up 1", "Follow-up 2", "Follow-up 3", "Closed - No reply",
   "Research failed", "Blocked - Compliance", "Replied - Hot", "Replied - Warm", "Replied - Cold", "Opted out",
+  "Demo booked", "Demo done", "Closed - Demo booked",
 ] as const;
 export type Stage = (typeof STAGES)[number];
 

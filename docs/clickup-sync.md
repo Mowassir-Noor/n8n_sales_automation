@@ -66,6 +66,6 @@ The Code nodes live in `wf7-clickup-sync/*.js`. `python3 build_export.py` (run i
 
 ## Not covered
 
-- `Demo planlandı` is still set by hand in ClickUp.
+- `Demo planlandı` is set by WF4 when a lead books through the Google Calendar demo link, or by hand in ClickUp. ClickUp has no separate "demo done" option; the sheet's Stage (`Demo booked` / `Demo done`) carries that.
 - Activity from before the `Actions` tab existed (25 Nov 2026) is not back-filled as comments.
 - Tasks are never deleted or renamed, and task status is not touched.

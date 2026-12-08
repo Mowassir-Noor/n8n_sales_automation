@@ -44,7 +44,7 @@
         416
       ],
       "parameters": {
-        "jsCode": "// Normalises an incoming reply from either the Gmail Trigger or the IMAP Trigger.\n// Also recognises delivery-failure notices (bounces) in plain code: hard failures only, delays are ignored.\nconst addr = (v) => {\n  if (!v) return '';\n  if (typeof v === 'string') { const m = v.match(/<([^>]+)>/); return (m ? m[1] : v).trim(); }\n  return (v.value && v.value[0] && v.value[0].address) || '';\n};\nreturn $input.all().map((it, i) => {\n  const j = it.json;\n  const isGmail = !!j.threadId;\n  const subject = String(j.subject || '');\n  const text = String(j.text || j.textPlain || '');\n  const from = addr(j.from).toLowerCase();\n  const fromText = from + ' ' + (typeof j.from === 'string' ? j.from : String((j.from && j.from.text) || ''));\n  const daemon = /mailer-daemon|postmaster|mail delivery (sub)?system/i.test(fromText);\n  const failSubj = /undeliver|delivery status notification|delivery (has )?failed|mail delivery failed|returned to sender|failure notice|teslim edilemedi|iletilemedi|ulaştırılamadı/i.test(subject);\n  const delay = /\\bdelay|warning|gecik|still (being )?(undelivered|retried)|will be retried|temporar/i.test(subject);\n  const hardRe = /\\b5\\.\\d{1,3}\\.\\d{1,3}\\b|\\b55\\d\\b|user unknown|no such user|does not exist|unknown recipient|recipient address rejected|mailbox unavailable|mailbox not found|address not found|domain name not found|domain not found|permanent/i;\n  const hard = hardRe.test(text + ' ' + subject);\n  const isBounce = (daemon || failSubj) && !delay && (hard || failSubj);\n  const reasonLine = text.split(/\\r?\\n/).map(l => l.trim()).find(l => hardRe.test(l)) || subject;\n  return {\n    json: {\n      source: isGmail ? 'gmail' : 'imap',\n      message_id: isGmail ? j.id : String(j.messageId || ''),\n      thread_id: isGmail ? j.threadId : '',\n      in_reply_to: isGmail ? '' : String(j.inReplyTo || ''),\n      references: isGmail ? '' : (Array.isArray(j.references) ? j.references.join(' ') : String(j.references || '')),\n      subject,\n      text,\n      from,\n      to: addr(j.to),\n      is_bounce: isBounce,\n      bounce_reason: isBounce ? String(reasonLine).slice(0, 250) : '',\n    },\n    pairedItem: { item: i },\n  };\n});\n"
+        "jsCode": "// Normalises an incoming reply from either the Gmail Trigger or the IMAP Trigger.\n// Also recognises delivery-failure notices (bounces) in plain code: hard failures only, delays are ignored.\n// And Google Calendar appointment-booking mails (booked / cancelled through the demo link in our emails):\n// calendar = { action, booker, meeting_at } with the meeting start as an Istanbul ISO time.\nconst addr = (v) => {\n  if (!v) return '';\n  if (typeof v === 'string') { const m = v.match(/<([^>]+)>/); return (m ? m[1] : v).trim(); }\n  return (v.value && v.value[0] && v.value[0].address) || '';\n};\nconst MON = { oca: 1, jan: 1, 'şub': 2, sub: 2, feb: 2, mar: 3, nis: 4, apr: 4, may: 5, haz: 6, jun: 6, tem: 7, jul: 7, 'ağu': 8, agu: 8, aug: 8, eyl: 9, sep: 9, eki: 10, oct: 10, kas: 11, nov: 11, ara: 12, dec: 12 };\nconst calendarInfo = (subject, text, from, msgId) => {\n  const google = /^<?calendar-[^@>]+@google\\.com>?$/i.test(msgId) || /calendar-notification@google\\.com/i.test(from);\n  const cancelled = /^\\s*(randevu iptal edildi|appointment cancel+ed|cancel+ed appointment)/i.test(subject);\n  const booked = /^\\s*(randevu alındı|yeni randevu|appointment booked|new appointment)/i.test(subject);\n  if (!google || !(cancelled || booked)) return null;\n  const lines = text.split(/\\r?\\n/).map((l) => l.trim());\n  const k = lines.findIndex((l) => /^(randevuyu alan|booked by)$/i.test(l));\n  let booker = '';\n  if (k >= 0) for (const l of lines.slice(k + 1, k + 5)) { const m = l.match(/[^\\s<>@]+@[^\\s<>@]+\\.[a-z]{2,}/i); if (m) { booker = m[0].toLowerCase(); break; } }\n  if (!booker && !/google\\.com$/i.test(from)) booker = from;\n  // \"Cuma 4 Ara 2026 ⋅ 9:45am – 10:15am\", \"Per 3 Ara 2026 3pm\", \"4 Dec 2026 15:00\" or \"Friday, Dec 4, 2026 ⋅ 9:45am\"\n  const src = text + '\\n' + subject;\n  let d, mo, y, h, mi, ap, m;\n  if ((m = src.match(/(\\d{1,2})\\s+([a-zçğıöşü]{3})[a-zçğıöşü]*\\.?\\s+(\\d{4})\\D{0,6}?(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm)?/i))) [, d, mo, y, h, mi, ap] = m;\n  else if ((m = src.match(/([a-z]{3})[a-z]*\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})\\D{0,6}?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?/i))) [, mo, d, y, h, mi, ap] = m;\n  let meetingAt = '';\n  const mn = mo ? MON[mo.toLocaleLowerCase('tr').slice(0, 3)] || MON[mo.toLowerCase().slice(0, 3)] : 0;\n  if (mn) {\n    let hh = Number(h);\n    if (ap) hh = (hh % 12) + (/pm/i.test(ap) ? 12 : 0);\n    const p = (n) => String(n).padStart(2, '0');\n    const iso = y + '-' + p(mn) + '-' + p(d) + 'T' + p(hh) + ':' + p(mi || 0) + ':00+03:00'; // Turkey: UTC+3 all year\n    if (Number.isFinite(Date.parse(iso))) meetingAt = iso;\n  }\n  return { action: cancelled ? 'cancelled' : 'booked', booker, meeting_at: meetingAt };\n};\nreturn $input.all().map((it, i) => {\n  const j = it.json;\n  const isGmail = !!j.threadId;\n  const subject = String(j.subject || '');\n  const text = String(j.text || j.textPlain || '');\n  const from = addr(j.from).toLowerCase();\n  const fromText = from + ' ' + (typeof j.from === 'string' ? j.from : String((j.from && j.from.text) || ''));\n  const daemon = /mailer-daemon|postmaster|mail delivery (sub)?system/i.test(fromText);\n  const failSubj = /undeliver|delivery status notification|delivery (has )?failed|mail delivery failed|returned to sender|failure notice|teslim edilemedi|iletilemedi|ulaştırılamadı/i.test(subject);\n  const delay = /\\bdelay|warning|gecik|still (being )?(undelivered|retried)|will be retried|temporar/i.test(subject);\n  const hardRe = /\\b5\\.\\d{1,3}\\.\\d{1,3}\\b|\\b55\\d\\b|user unknown|no such user|does not exist|unknown recipient|recipient address rejected|mailbox unavailable|mailbox not found|address not found|domain name not found|domain not found|permanent/i;\n  const hard = hardRe.test(text + ' ' + subject);\n  const isBounce = (daemon || failSubj) && !delay && (hard || failSubj);\n  const reasonLine = text.split(/\\r?\\n/).map(l => l.trim()).find(l => hardRe.test(l)) || subject;\n  const messageId = isGmail ? j.id : String(j.messageId || '');\n  return {\n    json: {\n      source: isGmail ? 'gmail' : 'imap',\n      message_id: messageId,\n      thread_id: isGmail ? j.threadId : '',\n      in_reply_to: isGmail ? '' : String(j.inReplyTo || ''),\n      references: isGmail ? '' : (Array.isArray(j.references) ? j.references.join(' ') : String(j.references || '')),\n      subject,\n      text,\n      from,\n      to: addr(j.to),\n      is_bounce: isBounce,\n      bounce_reason: isBounce ? String(reasonLine).slice(0, 250) : '',\n      calendar: isBounce ? null : calendarInfo(subject, text, from, messageId),\n    },\n    pairedItem: { item: i },\n  };\n});\n"
       }
     },
     {
@@ -88,7 +88,7 @@
         416
       ],
       "parameters": {
-        "jsCode": "// Matches each reply to its lead. No match = the reply is ignored.\n// Gmail: by Gmail Thread ID. IMAP/SMTP: by In-Reply-To/References against the stored 'smtp:<Message-ID>',\n// then by sender = lead email, then by subject (without Re:/Ynt:) among leads still in Sent / Follow-up stages.\n// Bounces: by the same ids, then by our Message-ID or the lead's address quoted inside the failure notice.\n// _siblings = the firm's other contact rows (second contact rows carry 'Parent Lead ID') that are still active.\nconst replies = $('Reply').all().map(i => i.json);\nconst leads = $('Get Leads (reply)').all().map(i => i.json).filter(r => r && r['Lead ID']);\nconst norm = (s) => String(s || '').replace(/[<>]/g, '').trim().toLowerCase();\nconst baseSubj = (s) => String(s || '').replace(/^\\s*((re|ynt|aw|fw|fwd|ynt\\.)\\s*:\\s*)+/i, '').trim().toLowerCase();\nconst open = ['Sent', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3'];\nconst active = ['Researched', 'Drafted', 'Waiting - 2nd contact', 'Sent', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3'];\nconst root = (l) => String(l['Parent Lead ID'] || '').trim() || String(l['Lead ID']).trim();\nconst out = [];\nfor (const r of replies) {\n  let lead;\n  if (r.source === 'gmail') {\n    lead = leads.find(l => String(l['Gmail Thread ID'] || '') === r.thread_id);\n  } else {\n    const ids = (r.in_reply_to + ' ' + r.references).split(/\\s+/).map(norm).filter(Boolean);\n    lead = leads.find(l => { const t = String(l['Gmail Thread ID'] || ''); return t.startsWith('smtp:') && ids.includes(norm(t.slice(5))); });\n    if (r.is_bounce) {\n      const low = String(r.text || '').toLowerCase();\n      const sent = leads.filter(l => String(l['Sent At'] || '').trim());\n      if (!lead) lead = sent.find(l => { const t = String(l['Gmail Thread ID'] || ''); return t.startsWith('smtp:') && norm(t.slice(5)) && low.includes(norm(t.slice(5))); });\n      if (!lead) lead = sent.find(l => open.includes(l.Stage) && norm(l.Email) && low.includes(norm(l.Email)));\n    } else {\n      if (!lead) lead = leads.find(l => open.includes(l.Stage) && r.from && norm(l.Email) === r.from);\n      if (!lead) { const s = baseSubj(r.subject); if (s) lead = leads.find(l => open.includes(l.Stage) && baseSubj(l.Subject) === s); }\n    }\n  }\n  if (lead) {\n    const siblings = leads.filter(l => l['Lead ID'] !== lead['Lead ID'] && root(l) === root(lead) && active.includes(l.Stage)).map(l => l['Lead ID']);\n    out.push({ json: { ...lead, _reply: r, _siblings: siblings } });\n  }\n}\nreturn out;"
+        "jsCode": "// Matches each reply to its lead. No match = the reply is ignored.\n// Gmail: by Gmail Thread ID. IMAP/SMTP: by In-Reply-To/References against the stored 'smtp:<Message-ID>',\n// then by sender = lead email, then by subject (without Re:/Ynt:) among leads still in Sent / Follow-up stages.\n// Bounces: by the same ids, then by our Message-ID or the lead's address quoted inside the failure notice.\n// Calendar bookings: by the booker's address on any contact column, then by the booker's company domain (not for free-mail domains).\n// _siblings = the firm's other contact rows (second contact rows carry 'Parent Lead ID') that are still active;\n// for a calendar booking also every active row with the booker's company domain.\nconst replies = $('Reply').all().map(i => i.json);\nconst leads = $('Get Leads (reply)').all().map(i => i.json).filter(r => r && r['Lead ID']);\nconst norm = (s) => String(s || '').replace(/[<>]/g, '').trim().toLowerCase();\nconst baseSubj = (s) => String(s || '').replace(/^\\s*((re|ynt|aw|fw|fwd|ynt\\.)\\s*:\\s*)+/i, '').trim().toLowerCase();\nconst open = ['Sent', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3'];\nconst active = ['Researched', 'Drafted', 'Waiting - 2nd contact', 'Sent', 'Follow-up 1', 'Follow-up 2', 'Follow-up 3'];\nconst FREE = ['gmail.com', 'hotmail.com', 'yahoo.com', 'outlook.com', 'yandex.com', 'icloud.com', 'live.com', 'msn.com', 'hotmail.com.tr', 'yandex.com.tr'];\nconst mails = (l) => ['Email', 'Contact 2 Email', 'General Email'].map(k => norm(l[k])).filter(Boolean);\nconst domOf = (e) => (e.includes('@') ? e.split('@')[1] : '');\nconst root = (l) => String(l['Parent Lead ID'] || '').trim() || String(l['Lead ID']).trim();\nconst out = [];\nfor (const r of replies) {\n  let lead;\n  let dom = '';\n  if (r.calendar) {\n    const e = norm(r.calendar.booker);\n    dom = FREE.includes(domOf(e)) ? '' : domOf(e);\n    const sent = leads.filter(l => String(l['Sent At'] || '').trim());\n    const byDom = (l) => dom && mails(l).some(m => domOf(m) === dom);\n    if (e) lead = sent.find(l => mails(l).includes(e)) || leads.find(l => mails(l).includes(e));\n    if (!lead && dom) lead = sent.find(l => byDom(l) && !String(l['Parent Lead ID'] || '').trim()) || sent.find(byDom) || leads.find(byDom);\n  } else if (r.source === 'gmail') {\n    lead = leads.find(l => String(l['Gmail Thread ID'] || '') === r.thread_id);\n  } else {\n    const ids = (r.in_reply_to + ' ' + r.references).split(/\\s+/).map(norm).filter(Boolean);\n    lead = leads.find(l => { const t = String(l['Gmail Thread ID'] || ''); return t.startsWith('smtp:') && ids.includes(norm(t.slice(5))); });\n    if (r.is_bounce) {\n      const low = String(r.text || '').toLowerCase();\n      const sent = leads.filter(l => String(l['Sent At'] || '').trim());\n      if (!lead) lead = sent.find(l => { const t = String(l['Gmail Thread ID'] || ''); return t.startsWith('smtp:') && norm(t.slice(5)) && low.includes(norm(t.slice(5))); });\n      if (!lead) lead = sent.find(l => open.includes(l.Stage) && norm(l.Email) && low.includes(norm(l.Email)));\n    } else {\n      if (!lead) lead = leads.find(l => open.includes(l.Stage) && r.from && norm(l.Email) === r.from);\n      if (!lead) { const s = baseSubj(r.subject); if (s) lead = leads.find(l => open.includes(l.Stage) && baseSubj(l.Subject) === s); }\n    }\n  }\n  if (lead) {\n    const siblings = leads.filter(l => l['Lead ID'] !== lead['Lead ID'] && (root(l) === root(lead) || (dom && mails(l).some(m => domOf(m) === dom))) && active.includes(l.Stage)).map(l => l['Lead ID']);\n    out.push({ json: { ...lead, _reply: r, _siblings: siblings } });\n  }\n}\nreturn out;"
       }
     },
     {
@@ -1144,7 +1144,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
       "position": [
-        448,
+        560,
         592
       ],
       "parameters": {
@@ -2061,6 +2061,609 @@
         "unit": "seconds"
       },
       "notes": "A bounce can come back seconds after a send. WF3 and WF5 write the lead row a few seconds after sending; waiting here makes sure 'Bounced' is written after them and is not overwritten."
+    },
+    {
+      "name": "Calendar booking?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        448,
+        416
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cal",
+              "leftValue": "={{ !!$json._reply.calendar }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      },
+      "id": "4e156d5b-ca9c-4f5d-b2c7-ea3177a6dcfb"
+    },
+    {
+      "name": "Demo: decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        2000
+      ],
+      "parameters": {
+        "jsCode": "// A Google Calendar demo booking for a lead: stop every automatic email to the firm (WF3 sends only Stage 'Drafted',\n// WF5 only 'Sent' / 'Follow-up 1-2', so a new Stage is enough). Booked: 'Demo booked', or 'Demo done' when the slot\n// has already passed. Cancelled: back to 'Replied - Hot' for Nil to follow up by hand, but only when the cancelled\n// slot is the one on record (Google sends the old slot's cancellation when someone rebooks).\nconst out = [];\nfor (const it of $input.all()) {\n  const l = it.json;\n  const c = l._reply.calendar;\n  const when = c.meeting_at ? DateTime.fromISO(c.meeting_at).setZone('Europe/Istanbul') : null;\n  const whenTxt = when && when.isValid ? when.toFormat('yyyy-MM-dd HH:mm') : '';\n  const tag = whenTxt ? 'Demo at ' + whenTxt + ' (Istanbul)' : 'Demo (time not read from the mail)';\n  const base = { lead_id: l['Lead ID'], company: l.Company || '', email: l.Email || '', contact: l['Contact Name'] || '', booker: c.booker, when: whenTxt, subject: l._reply.subject };\n  if (c.action === 'booked') {\n    const done = !!(when && when.isValid && when < $now);\n    out.push({ json: { ...base, action: 'Demo planned', stage: done ? 'Demo done' : 'Demo booked', category: 'Demo booked', clickup_stage: 'Demo planlandı',\n      summary: tag + ', booked by ' + c.booker + ' through the calendar link.' + (done ? ' The slot has passed.' : ''),\n      siblings: l._siblings || [] } });\n  } else if (['Demo booked', 'Demo done'].includes(l.Stage) && whenTxt && String(l['Reply Summary'] || '').includes(tag)) {\n    out.push({ json: { ...base, action: 'Demo cancelled', stage: 'Replied - Hot', category: 'Hot', clickup_stage: 'Yanıt: demo istiyor',\n      summary: tag + ' cancelled by ' + c.booker + '. No new slot booked yet; follow up by hand.', siblings: [] } });\n  }\n}\nreturn out;\n"
+      },
+      "id": "86a47293-5714-4800-846a-75714e1c20e9"
+    },
+    {
+      "name": "Demo: update lead",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        1840
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      },
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "10jERabFE3D8G1W_53Y11V2ad7vc8Af1kgXCjya5jIjM"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "Lead ID"
+          ],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": true,
+              "display": true,
+              "displayName": "Lead ID",
+              "id": "Lead ID",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Stage",
+              "id": "Stage",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Reply Category",
+              "id": "Reply Category",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Reply Summary",
+              "id": "Reply Summary",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Reply At",
+              "id": "Reply At",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Next Follow-up Date",
+              "id": "Next Follow-up Date",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Follow-up Draft",
+              "id": "Follow-up Draft",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "ClickUp Stage",
+              "id": "ClickUp Stage",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Last Updated",
+              "id": "Last Updated",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "Lead ID": "={{ $json.lead_id }}",
+            "Stage": "={{ $json.stage }}",
+            "Reply Category": "={{ $json.category }}",
+            "Reply Summary": "={{ $json.summary }}",
+            "Reply At": "={{ $now.toISO() }}",
+            "Next Follow-up Date": "",
+            "Follow-up Draft": "",
+            "ClickUp Stage": "={{ $json.clickup_stage }}",
+            "Last Updated": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "4aa1ebe2-2e10-4782-9f34-656bc8acb897"
+    },
+    {
+      "name": "Demo: other rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        2000
+      ],
+      "parameters": {
+        "jsCode": "// A demo booked by one person stops automatic mail to every other active row of the same firm.\nconst out = [];\nfor (const i of $input.all()) for (const id of (i.json.siblings || [])) out.push({ json: { 'Lead ID': id, reason: 'Demo booked by ' + i.json.booker + ' (' + i.json.lead_id + ')' } });\nreturn out;"
+      },
+      "id": "c78eb552-cf9e-45d4-9f17-ade3c3da37ce"
+    },
+    {
+      "name": "Demo: close other rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        2000
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      },
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "10jERabFE3D8G1W_53Y11V2ad7vc8Af1kgXCjya5jIjM"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "Lead ID"
+          ],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": true,
+              "display": true,
+              "displayName": "Lead ID",
+              "id": "Lead ID",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Stage",
+              "id": "Stage",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Next Follow-up Date",
+              "id": "Next Follow-up Date",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Follow-up Draft",
+              "id": "Follow-up Draft",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Compliance Notes",
+              "id": "Compliance Notes",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Last Updated",
+              "id": "Last Updated",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "Lead ID": "={{ $json['Lead ID'] }}",
+            "Stage": "Closed - Demo booked",
+            "Next Follow-up Date": "",
+            "Follow-up Draft": "",
+            "Compliance Notes": "={{ $json.reason }}",
+            "Last Updated": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "0c6f4929-4126-4b7e-994c-bc0e21766a5a"
+    },
+    {
+      "name": "Demo: log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        2160
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      },
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "10jERabFE3D8G1W_53Y11V2ad7vc8Af1kgXCjya5jIjM"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "schema": [
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Timestamp",
+              "id": "Timestamp",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Workflow",
+              "id": "Workflow",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Lead ID",
+              "id": "Lead ID",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Company",
+              "id": "Company",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Step",
+              "id": "Step",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Input",
+              "id": "Input",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Output",
+              "id": "Output",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Reason",
+              "id": "Reason",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "Timestamp": "={{ $now.toISO() }}",
+            "Workflow": "WF4 Reply triage",
+            "Lead ID": "={{ $json.lead_id }}",
+            "Company": "={{ $json.company }}",
+            "Step": "Calendar booking",
+            "Input": "={{ 'Subject: ' + $json.subject }}",
+            "Output": "={{ $json.action + ': ' + $json.summary }}",
+            "Reason": "={{ 'Stage set to ' + $json.stage + '; follow-ups stopped' + ($json.siblings.length ? '; closed ' + $json.siblings.join(', ') : '') }}"
+          }
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "e2bba765-7cfa-4cb1-a624-49a00aea6aa1"
+    },
+    {
+      "name": "Demo: action",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        2320
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      },
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "10jERabFE3D8G1W_53Y11V2ad7vc8Af1kgXCjya5jIjM"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Actions"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "schema": [
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Timestamp",
+              "id": "Timestamp",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Lead ID",
+              "id": "Lead ID",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Company",
+              "id": "Company",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Action",
+              "id": "Action",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Person",
+              "id": "Person",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Email",
+              "id": "Email",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Subject",
+              "id": "Subject",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Summary",
+              "id": "Summary",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Approved By",
+              "id": "Approved By",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": false,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "Result",
+              "id": "Result",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "Timestamp": "={{ $now.toISO() }}",
+            "Lead ID": "={{ $json.lead_id }}",
+            "Company": "={{ $json.company }}",
+            "Action": "={{ $json.action }}",
+            "Person": "={{ $json.contact }}",
+            "Email": "={{ $json.booker }}",
+            "Subject": "={{ $json.subject }}",
+            "Summary": "={{ $json.summary }}",
+            "Approved By": "",
+            "Result": "={{ 'Stage ' + $json.stage + '; ClickUp stage ' + $json.clickup_stage }}"
+          }
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "f4eae25f-11ed-4521-83f8-0dcf4a06349e"
+    },
+    {
+      "name": "Read Settings (demo)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        2480
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      },
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "10jERabFE3D8G1W_53Y11V2ad7vc8Af1kgXCjya5jIjM"
+        },
+        "options": {},
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Settings"
+        }
+      },
+      "id": "f39d95e9-275a-4561-81d4-a305af9d9b50"
+    },
+    {
+      "name": "Telegram Nil (demo)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        2480
+      ],
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        },
+        "chatId": "={{ $json['Nil Telegram Chat ID'] }}",
+        "operation": "sendMessage",
+        "resource": "message",
+        "text": "={{ (() => { const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); const d = $('Demo: decide').item.json; return '<b>Texprove: ' + (d.action === 'Demo planned' ? 'demo booked' : 'demo cancelled') + '</b>\\n' + esc(d.company || d.lead_id) + ' (' + esc(d.booker) + '): ' + esc(d.summary) + '\\nStage ' + esc(d.stage) + '; automatic emails to this firm stopped.'; })() }}"
+      },
+      "id": "97b95a4a-662a-475d-8314-6d2ad433314f"
     }
   ],
   "connections": {
@@ -2399,7 +3002,7 @@
       "main": [
         [
           {
-            "node": "Bounce?",
+            "node": "Calendar booking?",
             "type": "main",
             "index": 0
           }
@@ -2482,6 +3085,77 @@
         [
           {
             "node": "Bounce: update lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calendar booking?": {
+      "main": [
+        [
+          {
+            "node": "Demo: decide",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Bounce?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Demo: decide": {
+      "main": [
+        [
+          {
+            "node": "Demo: update lead",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Demo: other rows",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Demo: log",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Demo: action",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Settings (demo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Demo: other rows": {
+      "main": [
+        [
+          {
+            "node": "Demo: close other rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Settings (demo)": {
+      "main": [
+        [
+          {
+            "node": "Telegram Nil (demo)",
             "type": "main",
             "index": 0
           }

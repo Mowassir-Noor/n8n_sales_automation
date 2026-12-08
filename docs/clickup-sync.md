@@ -21,7 +21,7 @@ Schedule: weekdays, every hour at :20 from 08:20 to 19:20 Istanbul time.
 | Lead ID | parent `Lead ID` |
 | task name | `Company` (only when the task is created) |
 | Web Sitesi | `Website` |
-| Segment | `Segment` (`Hariç` becomes `Diğer`) |
+| Segment | `Segment` (`Hariç` becomes `Diğer`; `İthalatçı` added 8 Dec 2026) |
 | Dalga | `Wave` (`1` = `1. dalga`, `2` = `2. dalga`, `Ayrı liste` = `Sourcing ofisi`) |
 | Çalışan Sayısı | `Employees` |
 | İhracat / Ciro | `Export Volume` |

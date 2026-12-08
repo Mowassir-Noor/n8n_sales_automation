@@ -169,6 +169,8 @@ describe('checkDraft', () => {
     expect(run({ settings: { ...settings, 'Value Prop Exporter TR': '' } }).notes).toEqual(['Value proposition sentence missing (exporter, TR)']);
     // a brand needs the sentence of the brand template, not the exporter one
     expect(run({ lead: lead({ Segment: 'Marka' }) }).notes).toEqual(['Value proposition sentence missing (brand, TR)']);
+    // importers get the brand template
+    expect(run({ lead: lead({ Segment: 'İthalatçı' }) }).notes).toEqual(['Value proposition sentence missing (brand, TR)']);
   });
 
   it("Nil's rules: banned offers, claims and dates", () => {
@@ -226,7 +228,9 @@ describe('checkDraft', () => {
     expect(run({ suppression: [{ Email: '', Domain: '@example.com', Reason: 'x', Date: '' }] }))
       .toMatchObject({ status: 'Blocked', notes: ['Email domain on suppression list'] });
     expect(run({ lead: lead({ Email: 'a@elsewhere.example.org' }) }).notes).toEqual(['Email domain does not match website domain']);
-    expect(run({ lead: lead({ Country: 'Germany' }) }).notes[0]).toBe('Country not allowed');
+    expect(run({ lead: lead({ Country: 'United States' }) }).notes[0]).toBe('Country not allowed');
+    // EU countries are allowed: WF0 finds brands and importers there
+    expect(run({ lead: lead({ Country: 'Germany' }) }).notes).not.toContain('Country not allowed');
     expect(run({ lead: lead({ Country: 'Bangladesh' }) }).notes).not.toContain('Country not allowed');
     for (const c of ['Türkiye', ' turkiye ', 'TURKEY']) expect(run({ lead: lead({ Country: c }) }).status).toBe('OK');
     // a mail to a brand may name that brand
@@ -234,7 +238,7 @@ describe('checkDraft', () => {
   });
 
   it('Blocked wins over Needs fix; notes list compliance reasons first', () => {
-    const r = run({ subject: '', lead: lead({ Country: 'France' }) });
+    const r = run({ subject: '', lead: lead({ Country: 'Canada' }) });
     expect(r.status).toBe('Blocked');
     expect(r.notes.slice(0, 2)).toEqual(['Country not allowed', 'Subject is empty']);
   });

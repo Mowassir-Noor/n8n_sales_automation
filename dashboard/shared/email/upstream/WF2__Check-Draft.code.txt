@@ -7,7 +7,7 @@ const settings = $('Read Settings').first().json || {};
 const lead = $('Compliance check').item.json || {};
 // Language follows the company's country, not its website: Turkey = Turkish, everywhere else English.
 const isTr = ['turkey', 'türkiye', 'turkiye'].includes(String(lead.Country || '').trim().toLowerCase());
-const brand = /^(marka|brand)$/i.test(String(lead.Segment || '').trim());
+const brand = /^(marka|brand|İthalatçı|importer)$/i.test(String(lead.Segment || '').trim()); // importers get the brand template
 const reasons = [];
 
 const has = (s) => s && lower.includes(String(s).toLowerCase().trim());

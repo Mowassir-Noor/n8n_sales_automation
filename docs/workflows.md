@@ -120,11 +120,11 @@ Reads every reply that lands in the inbox, classifies it, updates the sheet and 
 
 Drafts up to three follow-ups in the same email thread, 4, 10 and 20 days after the first email, sends them once approved, and closes leads that never answer.
 
-**Runs:** weekdays 11:00 (`0 11 * * 1-5`), or by hand. Up to 15 leads per run.
+**Runs:** weekdays 11:00 (`0 11 * * 1-5`), or by hand. Every due lead is handled in the same run (no daily cap).
 
 **Steps**
 
-1. **Get Leads** → **Follow-up due?** keeps rows where Stage is `Sent`, `Follow-up 1` or `Follow-up 2`, `Opt-out` is not Yes, there is a Gmail Thread ID, Next Follow-up Date is today or earlier, and the email / domain is not on `Suppression`. **Limit 15**, **Loop Over Follow-ups**.
+1. **Get Leads** → **Follow-up due?** keeps rows where Stage is `Sent`, `Follow-up 1` or `Follow-up 2`, `Opt-out` is not Yes, there is a Gmail Thread ID, Next Follow-up Date is today or earlier, and the email / domain is not on `Suppression`. **Order follow-ups** drops leads that are only waiting, then **Loop Over Follow-ups** handles all the rest (no cap).
 2. **Get Thread** fetches the Gmail thread; **Lead replied?** skips the lead if any message is not from you (WF4 handles replies). With Mail Provider `SMTP` this check is skipped (`Use SMTP? (thread)`) and WF4 is relied on to have moved replied leads out of the follow-up stages.
 3. **Decide Follow-up Action** (Code) reads `Follow-up Draft` and `Approved`:
    - no draft yet → **draft**

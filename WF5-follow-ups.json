@@ -162,19 +162,6 @@
     },
     {
       "parameters": {
-        "maxItems": 15
-      },
-      "id": "d2e8830e-9dad-4278-a84c-04d762d35a60",
-      "name": "Limit 15",
-      "type": "n8n-nodes-base.limit",
-      "typeVersion": 1,
-      "position": [
-        800,
-        0
-      ]
-    },
-    {
-      "parameters": {
         "jsCode": "// Runs once when the follow-up loop is finished. Counts what happened this run (company names for the Telegram summary).\n// Nodes inside the loop run once per lead, and $(name).all() only returns the LAST run, so collect every run.\nconst allRuns = (name) => {\n  const out = [];\n  for (let r = 0; r < 1000; r++) {\n    let items;\n    try { items = $(name).all(0, r); } catch (e) { break; }\n    if (!items || !items.length) { if (r > 0) break; else continue; }\n    out.push(...items);\n  }\n  return out;\n};\nconst count = (name) => allRuns(name).length;\nconst names = {};\ntry { for (const i of $('Get Leads').all()) if (i.json['Lead ID']) names[i.json['Lead ID']] = i.json.Company || ''; } catch (e) {}\nconst label = (id) => names[id] ? names[id] + ' (' + id + ')' : id;\nconst ids = (name) => [...new Set(allRuns(name).map(i => i.json['Lead ID'] || '').filter(Boolean))];\nconst sent = allRuns('Update Follow-up Row').map(i => label(i.json['Lead ID'] || '') + ' ' + (i.json.Stage || 'follow-up'));\nconst drafted = ids('Save Follow-up Draft').map(label);\nreturn [{ json: {\n  sent_count: sent.length,\n  sent_list: sent.join(', '),\n  drafted_count: drafted.length,\n  drafted_list: drafted.join(', '),\n  blocked_count: count('Log Follow-up Blocked'),\n  declined_count: count('Log Follow-up Declined'),\n} }];"
       },
       "id": "d857a3aa-05c8-49d1-8399-765db8259525",
@@ -2047,7 +2034,7 @@
     },
     {
       "parameters": {
-        "content": "## Follow-ups (with Nil's approval)\nDaily: for up to 15 due leads (Stage Sent / Follow-up 1 / Follow-up 2, Next Follow-up Date reached, not on the Suppression tab, no reply in the Gmail thread):\n- No draft yet, or Approved = Edit: the model writes the follow-up, \"Check Follow-up\" screens it (buyers, money, quantities, hype), and the clean text goes to the Leads column \"Follow-up Draft\" with Approved = Pending. Blocked text goes to the Log tab and is retried next run.\n- Approved = Yes: the draft is sent in the original Gmail thread, logged in HubSpot, the next follow-up is scheduled (+10 / +20 days from Sent At) and the draft column is cleared.\n- Approved = No: draft cleared, no further follow-up scheduled.\n- Approved = Pending: wait.\nAfter the loop, Nil gets one summary (email, WhatsApp, Telegram). Separately closes leads still on Follow-up 3 with no reply for 7 days. Everything is appended to the Log tab.",
+        "content": "## Follow-ups (with Nil's approval)\nDaily: for every due lead (no daily cap) (Stage Sent / Follow-up 1 / Follow-up 2, Next Follow-up Date reached, not on the Suppression tab, no reply in the Gmail thread):\n- No draft yet, or Approved = Edit: the model writes the follow-up, \"Check Follow-up\" screens it (buyers, money, quantities, hype), and the clean text goes to the Leads column \"Follow-up Draft\" with Approved = Pending. Blocked text goes to the Log tab and is retried next run.\n- Approved = Yes: the draft is sent in the original Gmail thread, logged in HubSpot, the next follow-up is scheduled (+10 / +20 days from Sent At) and the draft column is cleared.\n- Approved = No: draft cleared, no further follow-up scheduled.\n- Approved = Pending: wait.\nAfter the loop, Nil gets one summary (email, WhatsApp, Telegram). Separately closes leads still on Follow-up 3 with no reply for 7 days. Everything is appended to the Log tab.",
         "height": 180,
         "width": 400
       },
@@ -2427,7 +2414,7 @@
         128
       ],
       "parameters": {
-        "jsCode": "// Leads that only wait (draft waiting for approval, or approved but not due yet) are left out here, so they do not\n// take one of the 15 daily slots. Order: approved and due (send), declined, then leads that need a draft.\nconst today = $today.toFormat('yyyy-MM-dd');\nconst ranked = [];\nfor (const item of $input.all()) {\n  const j = item.json;\n  const draft = String(j['Follow-up Draft'] || '').trim();\n  const approved = String(j.Approved || '').trim();\n  const due = String(j['Next Follow-up Date'] || '').slice(0, 10) <= today;\n  let rank = -1;\n  if (!draft || approved === 'Edit') rank = 2;\n  else if (approved === 'Yes' && due) rank = 0;\n  else if (approved === 'No') rank = 1;\n  if (rank >= 0) ranked.push({ rank, item });\n}\nranked.sort((a, b) => a.rank - b.rank);\nreturn ranked.map(r => r.item);\n"
+        "jsCode": "// Leads that only wait (draft waiting for approval, or approved but not due yet) are left out here, so the run only\n// handles leads with something to do. There is no daily cap: every due follow-up is handled the same day. Order: approved and due (send), declined, then leads that need a draft.\nconst today = $today.toFormat('yyyy-MM-dd');\nconst ranked = [];\nfor (const item of $input.all()) {\n  const j = item.json;\n  const draft = String(j['Follow-up Draft'] || '').trim();\n  const approved = String(j.Approved || '').trim();\n  const due = String(j['Next Follow-up Date'] || '').slice(0, 10) <= today;\n  let rank = -1;\n  if (!draft || approved === 'Edit') rank = 2;\n  else if (approved === 'Yes' && due) rank = 0;\n  else if (approved === 'No') rank = 1;\n  if (rank >= 0) ranked.push({ rank, item });\n}\nranked.sort((a, b) => a.rank - b.rank);\nreturn ranked.map(r => r.item);\n"
       },
       "notes": "Leaves out leads that only wait (draft not approved yet, or approved but not due) and puts approved sends first, so they do not use up the 15 slots."
     }
@@ -2465,17 +2452,6 @@
           },
           {
             "node": "Ready to close?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Limit 15": {
-      "main": [
-        [
-          {
-            "node": "Loop Over Follow-ups",
             "type": "main",
             "index": 0
           }
@@ -3002,7 +2978,7 @@
       "main": [
         [
           {
-            "node": "Limit 15",
+            "node": "Loop Over Follow-ups",
             "type": "main",
             "index": 0
           }

@@ -1,5 +1,9 @@
 # Workflow reference
 
+> **25 Nov 2026:** WF0 to WF5 changed when Nil's rules of 23 Nov 2026 were applied (fixed-text emails, 30-minute demo and calendar link, waves, two contacts, bounce handling, send lock). See [nil-rules-2026-11-23.md](nil-rules-2026-11-23.md); the step lists below still describe the earlier version in places.
+
+> **8 Dec 2026:** brands and importers became their own audiences next to exporters, each with a third of the weekly target. See [audiences-2026-12-08.md](audiences-2026-12-08.md).
+
 All seven workflows run in Europe/Istanbul time with n8n execution order v1. Each has a schedule trigger and a **Manual Test** trigger (except WF4, which has only its mail trigger: IMAP, or Gmail). Every Claude call has an "(account 2)" twin: in WF0 and WF1 the Anthropic node's error output feeds a clone with the same prompt; in WF2, WF4, WF5 and WF6 the LLM chain has **Enable Fallback Model** on with a second chat-model node. When the first account errors (credits, rate limit, outage) that one call is retried on the second account.
 
 Every notification node to the manager (email and Telegram; WhatsApp nodes were removed on 2026-11-13) is wired in parallel from the Settings read, has **On Error → Continue** and **Execute Once**, so a failing channel never stops the run or the channels next to it.
@@ -100,6 +104,7 @@ Reads every reply that lands in the inbox, classifies it, updates the sheet and 
 **Steps**
 
 1. **Reply** (Code) turns the Gmail or IMAP message into one shape; **Get Leads (reply)** reads the Leads tab; **Find Lead by Thread** (Code) picks the lead: for Gmail by Gmail Thread ID; for IMAP by `In-Reply-To` / `References` against the stored `smtp:<Message-ID>`, then by sender address, then by subject (the last two only among leads at `Sent` / `Follow-up 1–3`). No match means it is not a reply to a campaign email and the run stops.
+1a. **Calendar booking?** catches Google Calendar appointment mails sent through the demo booking link (`Randevu alındı: …` / `Randevu iptal edildi: …`, or the English `Appointment booked` / `cancelled`). **Reply** reads the booker's address and the slot start (Istanbul time); **Find Lead by Thread** matches the booker by address (Email, Contact 2 Email, General Email), else by company domain (free-mail domains excluded), preferring a mailed parent row. **Demo: decide** sets `Stage = Demo booked`, or `Demo done` when the slot has already passed, `Reply Category = Demo booked`, `ClickUp Stage = Demo planlandı`, clears Next Follow-up Date and Follow-up Draft, and writes `Demo at yyyy-MM-dd HH:mm (Istanbul), booked by …` to Reply Summary. **Demo: close other rows** sets the firm's other active rows (same parent, or same company domain) to `Closed - Demo booked`. It also writes a Log row, an `Actions` row (`Demo planned`, posted to ClickUp by WF7) and a Telegram alert. WF3 only sends `Drafted` rows and WF5 only works on `Sent` / `Follow-up 1–2`, so these stages stop all automatic mail. A cancellation only counts when it cancels the slot on record (Google also sends the old slot's cancellation when someone rebooks): the lead goes back to `Replied - Hot` for Nil to follow up by hand, with no automatic mail. Bookings that match no lead are ignored.
 2. **Summarize Reply** (Claude Haiku 5.5, structured JSON) writes a one-sentence summary, flags any removal request, and classifies the reply as Hot (wants a call or demo), Warm (interested, later), Cold (polite no), Not interested (asks to stop) or Auto-reply (out of office, bounce).
 3. **Route by Category** (Switch) → **Category Hot / Warm / Cold / Not interested** → **Decide Outcome**. Auto-reply changes nothing. Not interested, or any removal request, sets `Stage = Opted out` and `Opt-out = Yes`. Hot / Warm / Cold set `Stage = Replied - …` and clear Next Follow-up Date so WF5 stops.
 4. **Update Lead Row**, **Log Reply**, **HubSpot Log Reply** (engagement) and **HubSpot Set Lead Status** (IN_PROGRESS for Hot, OPEN for Warm, UNQUALIFIED for Cold and Not interested). HubSpot nodes continue on error.
@@ -115,11 +120,11 @@ Reads every reply that lands in the inbox, classifies it, updates the sheet and 
 
 Drafts up to three follow-ups in the same email thread, 4, 10 and 20 days after the first email, sends them once approved, and closes leads that never answer.
 
-**Runs:** weekdays 11:00 (`0 11 * * 1-5`), or by hand. Up to 15 leads per run.
+**Runs:** weekdays 11:00 (`0 11 * * 1-5`), or by hand. Every due lead is handled in the same run (no daily cap).
 
 **Steps**
 
-1. **Get Leads** → **Follow-up due?** keeps rows where Stage is `Sent`, `Follow-up 1` or `Follow-up 2`, `Opt-out` is not Yes, there is a Gmail Thread ID, Next Follow-up Date is today or earlier, and the email / domain is not on `Suppression`. **Limit 15**, **Loop Over Follow-ups**.
+1. **Get Leads** → **Follow-up due?** keeps rows where Stage is `Sent`, `Follow-up 1` or `Follow-up 2`, `Opt-out` is not Yes, there is a Gmail Thread ID, Next Follow-up Date is today or earlier, and the email / domain is not on `Suppression`. **Order follow-ups** drops leads that are only waiting, then **Loop Over Follow-ups** handles all the rest (no cap).
 2. **Get Thread** fetches the Gmail thread; **Lead replied?** skips the lead if any message is not from you (WF4 handles replies). With Mail Provider `SMTP` this check is skipped (`Use SMTP? (thread)`) and WF4 is relied on to have moved replied leads out of the follow-up stages.
 3. **Decide Follow-up Action** (Code) reads `Follow-up Draft` and `Approved`:
    - no draft yet → **draft**

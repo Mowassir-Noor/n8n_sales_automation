@@ -124,4 +124,30 @@ describe("MCP tools against the mock n8n", () => {
     const yes = await call(admin, "update_settings", { changes: { "Sender Title": "CEO" } });
     expect(yes.isError).toBe(false);
   });
+
+  it("campaigns: preview saves nothing, draft / send / cancel change only unsent rows", async () => {
+    const args = {
+      campaign: "Spring webinar", tr: { subject: "Davet", body: "Merhaba {name},\n\nMetin.\n\nSaygılarımla," },
+      leadIds: ["L001", "L015"], recipients: [{ email: "new@example.org" }],
+    };
+    const p = await call(nil, "create_campaign", args);
+    expect(p.isError).toBe(false);
+    expect(p.structuredContent.willGetIt).toHaveLength(2);
+    expect(p.structuredContent.leftOut).toHaveLength(1); // L015 opted out
+    expect((p.structuredContent.examples as { text: string }[])[0].text).toContain("Merhaba Ayşe Kara,");
+    const names = async () => ((await call(nil, "list_campaigns")).structuredContent.campaigns as { campaign: string }[]).map((c) => c.campaign);
+    expect(await names()).toEqual(["Example webinar"]);
+
+    const d = await call(nil, "create_campaign", { ...args, send: "draft" });
+    expect(d.isError).toBe(false);
+    expect(await names()).toEqual(["Spring webinar", "Example webinar"]);
+    expect((await call(nil, "create_campaign", { ...args, send: "now" })).isError).toBe(true); // name used
+    expect((await call(nil, "send_campaign", { campaign: "Spring webinar", when: "2020-01-01 10:00" })).isError).toBe(true);
+    expect((await call(nil, "send_campaign", { campaign: "Spring webinar", when: "now" })).isError).toBe(false);
+    const g = await call(nil, "get_campaign", { campaign: "spring webinar" });
+    expect(g.structuredContent.status).toEqual({ waiting: 2 });
+    expect((g.structuredContent.rows as { body: string }[])[1].body).toMatch(/^Merhaba,/); // no name
+    expect((await call(nil, "cancel_campaign", { campaign: "Spring webinar" })).isError).toBe(false);
+    expect((await call(nil, "cancel_campaign", { campaign: "Spring webinar" })).isError).toBe(true);
+  });
 });

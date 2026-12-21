@@ -10,6 +10,7 @@ const INSTRUCTIONS =
   "Texprove's sales outreach dashboard. The Google Sheet is the source of truth; n8n workflows find companies (WF0), research them (WF1), " +
   "draft first emails (WF2), send approved ones (WF3, weekdays 10:00 and 14:00 Istanbul), triage replies (WF4) and draft follow-ups (WF5). " +
   "Start with overview. Show the person the full email (get_lead) before approving it unless they asked to approve without reading. " +
+  "One-off emails to many people (a webinar invite) are campaigns: preview with create_campaign, show it, and send only when the person says so. " +
   "While test mode is on, every email goes to the test inbox. Never go live (clear Test Email) unless the person clearly asks for it.";
 
 type RpcId = string | number | null;

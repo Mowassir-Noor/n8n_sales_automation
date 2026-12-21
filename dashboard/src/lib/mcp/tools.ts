@@ -1,9 +1,10 @@
 // MCP tools: everything the dashboard can do, for Claude. Each tool reads the sheet through the same
 // n8n snapshot and writes through the same checks as the page (lib/writes.ts), as the key's user and role.
 import { randomUUID } from "node:crypto";
-import { checkDraft, checkFollowup, hashText, recipientFor } from "@shared/email";
+import { checkDraft, campaignText, checkFollowup, hashText, recipientFor } from "@shared/email";
 import { expectFor } from "../expect";
-import { getLog, getStatus } from "../n8n";
+import { campaignEmail, findCampaign, groupCampaigns, recipientFromLead, reviewRecipients, rowState, sendOnErrors, textErrors, tooMany, type Campaign } from "../campaigns";
+import { getCampaigns, getLog, getStatus } from "../n8n";
 import {
   capStatus, findLead, firstEmailQueue, followupNumber, followupTab, homeCounts, hotList, isTestMode,
   nextFirstEmailRun, nextFollowupRun, pipelineCounts, replyList, testSentList,
@@ -11,9 +12,9 @@ import {
 import { SETTINGS_ADMIN_ONLY, SETTINGS_READ_ONLY } from "../rules";
 import { readSnapshot } from "../snapshot";
 import { env } from "../env";
-import { SETTINGS_HEADERS, TARGET_COUNTRIES, type LeadAction, type LeadRow, type SessionUser, type Settings, type Snapshot } from "../types";
-import { leadActionWrite, settingsWrite, socialWrite, suppressionWrite } from "../writes";
-import { leadActionSchema, logQuerySchema, settingsWriteSchema, socialWriteSchema, suppressionWriteSchema } from "../schemas";
+import { SETTINGS_HEADERS, TARGET_COUNTRIES, type CampaignRecipient, type CampaignTexts, type LeadAction, type LeadRow, type SessionUser, type Settings, type Snapshot } from "../types";
+import { campaignWrite, leadActionWrite, settingsWrite, socialWrite, suppressionWrite } from "../writes";
+import { campaignWriteSchema, leadActionSchema, logQuerySchema, settingsWriteSchema, socialWriteSchema, suppressionWriteSchema } from "../schemas";
 
 export type ToolResult = { ok: boolean; data: unknown };
 type Tool = {
@@ -106,6 +107,13 @@ async function runLeadAction(user: SessionUser, lead: LeadRow, action: LeadActio
   if (!parsed.success) return fail(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
   return fromResponse(await leadActionWrite(user, parsed.data));
 }
+
+function campaignSummary(c: Campaign) {
+  const counts = Object.fromEntries(Object.entries(c.counts).filter(([, n]) => n > 0));
+  return { campaign: c.name, subject: c.rows[0]?.Subject, recipients: c.rows.length, status: counts, startsAt: c.counts.waiting ? c.sendOn || "now" : undefined };
+}
+
+const CAMPAIGN_TEXT = { type: "object", properties: { subject: { type: "string" }, body: { type: "string" } }, required: ["subject", "body"], additionalProperties: false };
 
 const ACTION_HELP = [
   "approve_first: approve the first email (Stage Drafted); WF3 sends it at its next run (weekdays 10:00 and 14:00 Istanbul).",
@@ -392,6 +400,136 @@ export const TOOLS: Tool[] = [
       });
       if (!parsed.success) return fail(parsed.error.issues.map((i) => i.message));
       return fromResponse(await socialWrite(user, parsed.data));
+    },
+  },
+  {
+    name: "list_campaigns",
+    description: "Campaigns: one-off emails such as webinar invites, newest first, with how many recipients are sent, waiting, skipped or failed. They are separate from the sales emails: no approval step, and leads' stages and follow-ups do not change.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: async () => {
+      const r = await getCampaigns();
+      return r.status === 200 ? ok({ campaigns: groupCampaigns(r.rows).map(campaignSummary) }) : fromResponse(Response.json(r, { status: r.status }));
+    },
+  },
+  {
+    name: "get_campaign",
+    description: "One campaign with every recipient: status, reason for a skip or failure, time sent, and the email text.",
+    inputSchema: { type: "object", properties: { campaign: { type: "string", description: "Campaign name" } }, required: ["campaign"], additionalProperties: false },
+    run: async (_user, a) => {
+      const r = await getCampaigns();
+      if (r.status !== 200) return fromResponse(Response.json(r, { status: r.status }));
+      const c = findCampaign(r.rows, str(a.campaign));
+      if (!c) return fail(`There is no campaign called "${str(a.campaign)}".`);
+      return ok({
+        ...campaignSummary(c),
+        rows: c.rows.map((x) => ({
+          rowId: x["Row ID"], name: x.Name, email: x.Email, company: x.Company, leadId: x["Lead ID"] || undefined, language: x.Language,
+          state: rowState(x), status: x.Status, sendOn: x["Send On"] || undefined, sentAt: x["Sent At"] || undefined, subject: x.Subject, body: x.Body,
+        })),
+      });
+    },
+  },
+  {
+    name: "create_campaign",
+    description:
+      "Write one email for many people. send decides what happens: \"preview\" (default) saves nothing and returns who gets it, who is left out and why, and a finished example per language; " +
+      "\"draft\" saves it without sending; \"now\" sends it; or a time as yyyy-MM-dd HH:mm (Istanbul). There is no approval step after this: \"now\" or a time means real emails go out, one every 3 minutes. " +
+      "Always preview first and show it to the person; use \"now\" or a time only when they clearly said to send. " +
+      "Give tr and/or en; each person gets the text in their language. {name} and {company} are filled in. End the body with the closing words: signature and opt-out line are added. " +
+      "Suppressed, bounced and opted-out people and duplicates are left out by themselves.",
+    write: true,
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaign: { type: "string", description: "A new, unused campaign name" },
+        tr: { ...CAMPAIGN_TEXT, description: "Turkish email" },
+        en: { ...CAMPAIGN_TEXT, description: "English email" },
+        leadIds: { type: "array", items: { type: "string" }, description: "Recipients from the Leads tab" },
+        recipients: {
+          type: "array",
+          description: "Other recipients",
+          items: {
+            type: "object",
+            properties: { email: { type: "string" }, name: { type: "string" }, company: { type: "string" }, language: { type: "string", enum: ["TR", "EN"], description: "default TR" } },
+            required: ["email"],
+            additionalProperties: false,
+          },
+        },
+        send: { type: "string", description: "preview, draft, now, or yyyy-MM-dd HH:mm" },
+      },
+      required: ["campaign"],
+      additionalProperties: false,
+    },
+    run: async (user, a) => {
+      const s = await snapshot(true);
+      if ("error" in s) return s.error;
+      const { snap } = s;
+      const missing: string[] = [];
+      const recipients: CampaignRecipient[] = [];
+      for (const id of Array.isArray(a.leadIds) ? a.leadIds : []) {
+        const l = findLead(snap.leads, str(id));
+        if (!l || !l.Email.trim()) missing.push(str(id));
+        else recipients.push(recipientFromLead(l));
+      }
+      if (missing.length) return fail(`Not in the sheet, or without an email: ${missing.join(", ")}`);
+      for (const r of (Array.isArray(a.recipients) ? a.recipients : []) as Record<string, unknown>[]) {
+        recipients.push({ name: str(r.name), email: str(r.email), company: str(r.company), leadId: "", language: str(r.language).toUpperCase() === "EN" ? "EN" : "TR" });
+      }
+      const send = str(a.send).trim() || "preview";
+      const preview = send === "preview";
+      const draft = send === "draft";
+      const parsed = campaignWriteSchema.safeParse({
+        action: "create", campaign: str(a.campaign), texts: { ...(a.tr ? { TR: a.tr } : {}), ...(a.en ? { EN: a.en } : {}) },
+        recipients, draft, sendOn: preview || draft || send === "now" ? "" : send, requestId: randomUUID(),
+      });
+      if (!parsed.success) return fail(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
+      const body = parsed.data as Extract<typeof parsed.data, { action: "create" }>;
+      if (!preview) return fromResponse(await campaignWrite(user, body));
+
+      const texts: CampaignTexts = body.texts;
+      const reviewed = reviewRecipients(body.recipients, texts, snap);
+      const included = reviewed.filter((r) => !r.excluded.length);
+      const problems = [...textErrors(texts), ...(tooMany(included.length) ? [tooMany(included.length)] : [])];
+      return ok({
+        saved: false,
+        problems: problems.length ? problems : undefined,
+        willGetIt: included.map((r) => ({ name: r.name, email: r.email, company: r.company, language: r.language, warnings: r.warnings.length ? r.warnings : undefined })),
+        leftOut: reviewed.filter((r) => r.excluded.length).map((r) => ({ email: r.email, why: r.excluded.join(", ") })),
+        testMode: isTestMode(snap.settings) ? `ON: every email goes to ${snap.settings["Test Email"]}` : undefined,
+        examples: (["TR", "EN"] as const).flatMap((l) => {
+          const r = included.find((x) => x.language === l);
+          if (!r) return [];
+          const m = campaignEmail(r, texts);
+          return [{ to: r.email, subject: m.subject, text: campaignText(m.body, l, snap.settings) }];
+        }),
+      });
+    },
+  },
+  {
+    name: "send_campaign",
+    description: "Send a saved campaign: everything in it that is a draft, still waiting, or failed. when: \"now\" or yyyy-MM-dd HH:mm (Istanbul); also used to change the time of a waiting campaign. Real emails go out with no further approval, so only when the person clearly said to send.",
+    write: true,
+    inputSchema: { type: "object", properties: { campaign: { type: "string" }, when: { type: "string" } }, required: ["campaign", "when"], additionalProperties: false },
+    run: async (user, a) => {
+      const when = str(a.when).trim();
+      if (!when) return fail("when must be \"now\" or a time as yyyy-MM-dd HH:mm.");
+      const sendOn = when === "now" ? "" : when;
+      const bad = sendOnErrors(sendOn);
+      if (bad.length) return fail(bad);
+      const parsed = campaignWriteSchema.safeParse({ action: "send", campaign: str(a.campaign), sendOn, requestId: randomUUID() });
+      if (!parsed.success) return fail(parsed.error.issues.map((i) => i.message));
+      return fromResponse(await campaignWrite(user, parsed.data));
+    },
+  },
+  {
+    name: "cancel_campaign",
+    description: "Stop a campaign: every email in it that has not been sent yet becomes Cancelled. Emails already sent stay sent.",
+    write: true,
+    inputSchema: { type: "object", properties: { campaign: { type: "string" } }, required: ["campaign"], additionalProperties: false },
+    run: async (user, a) => {
+      const parsed = campaignWriteSchema.safeParse({ action: "cancel", campaign: str(a.campaign), requestId: randomUUID() });
+      if (!parsed.success) return fail(parsed.error.issues.map((i) => i.message));
+      return fromResponse(await campaignWrite(user, parsed.data));
     },
   },
   {

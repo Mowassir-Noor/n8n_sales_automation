@@ -68,3 +68,16 @@ export function isSuppressed(email: string, suppression: SuppressionLike[]): boo
 export function hashText(s: string | null | undefined): string;
 export function hashFirst(subject: string | null | undefined, body: string | null | undefined): string;
 export function hashFollowup(text: string | null | undefined): string;
+
+/** Columns of the Campaigns tab, in sheet order. */
+export const CAMPAIGN_HEADERS: readonly string[];
+export const CAMPAIGN_MAX_RECIPIENTS: number;
+/** A Ready row more than this long past its Send On is skipped, not sent. */
+export const CAMPAIGN_MAX_OVERDUE_MS: number;
+/** Fills {name} and {company}; an empty value also takes the space before it. */
+export function fillCampaign(text: string, recipient: { name?: string; company?: string }): string;
+export function unknownPlaceholders(text: string): string[];
+/** Body + signature + opt-out line (by language), as the campaign workflow sends it. */
+export function campaignText(body: string, language: string, settings: SettingsLike): string;
+/** 'Send On' cell to ms (Istanbul): "" = 0, date only = 09:00, unreadable = null. */
+export function sendOnMs(value: string | null | undefined): number | null;

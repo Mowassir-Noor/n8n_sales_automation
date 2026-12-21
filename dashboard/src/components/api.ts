@@ -3,7 +3,7 @@
 // Browser-side access to the app's HTTP API (CONTRACT.md "App HTTP API").
 // Pages never talk to n8n; they only use these hooks.
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
-import type { LogPage, LogQuery, MeResponse, Snapshot, StatusResponse } from "@/lib/types";
+import type { CampaignRow, LogPage, LogQuery, MeResponse, Snapshot, StatusResponse } from "@/lib/types";
 
 export type SnapshotResponse = Snapshot & { stale?: boolean; ageSeconds?: number };
 
@@ -111,6 +111,18 @@ export function useStatus(opts?: { poll?: boolean }) {
     queryKey: ["status"],
     queryFn: () => getJson<StatusResponse>("/api/status"),
     refetchInterval: opts?.poll === false ? false : 30_000,
+    staleTime: 10_000,
+    retry: 1,
+  });
+}
+
+export const CAMPAIGNS_KEY = ["campaigns"] as const;
+
+export function useCampaigns() {
+  return useQuery({
+    queryKey: CAMPAIGNS_KEY,
+    queryFn: () => getJson<{ rows: CampaignRow[] }>("/api/campaigns"),
+    refetchInterval: 60_000,
     staleTime: 10_000,
     retry: 1,
   });

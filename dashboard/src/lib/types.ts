@@ -152,3 +152,25 @@ export type MeResponse = SessionUser & {
 
 /** Error bodies the app adds on top of WriteResult: 429 rate limit (60 writes/min/user). */
 export type RateLimited = { status: 429; error: string };
+
+// ---- Campaigns (one-off emails, "Campaigns" tab) ---------------------------
+
+export type CampaignRow = {
+  "Row ID": string; Campaign: string; Name: string; Email: string; Company: string; "Lead ID": string; Language: string;
+  Subject: string; Body: string; "Send On": string; Status: string; "Sent At": string; "Message ID": string; Note: string;
+  row_number?: number;
+};
+export type CampaignLanguage = "TR" | "EN";
+export type CampaignRecipient = { name: string; email: string; company: string; leadId: string; language: CampaignLanguage };
+export type CampaignTexts = Partial<Record<CampaignLanguage, { subject: string; body: string }>>;
+
+/** Browser/MCP -> app. sendOn: "" = as soon as possible, or "yyyy-MM-dd HH:mm" Istanbul time. */
+export type CampaignWriteRequest =
+  | { action: "create"; campaign: string; texts: CampaignTexts; recipients: CampaignRecipient[]; draft: boolean; sendOn: string; requestId: string }
+  | { action: "send"; campaign: string; sendOn: string; requestId: string }
+  | { action: "cancel"; campaign: string; requestId: string };
+
+/** App -> n8n: "create" carries the finished rows instead of texts and recipients. */
+export type N8nCampaignRequest =
+  | { action: "create"; campaign: string; draft: boolean; sendOn: string; requestId: string; rows: Pick<CampaignRow, "Name" | "Email" | "Company" | "Lead ID" | "Language" | "Subject" | "Body">[] }
+  | Exclude<CampaignWriteRequest, { action: "create" }>;

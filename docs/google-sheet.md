@@ -39,7 +39,7 @@ Make `Approved` a data-validation dropdown with the four values so nobody types 
 
 Main path: `New` → `Researched` → `Drafted` → `Sent` → `Follow-up 1` → `Follow-up 2` → `Follow-up 3` → `Closed - No reply`
 
-Side exits at any point: `Research failed`, `Blocked - Compliance`, `Replied - Hot`, `Replied - Warm`, `Replied - Cold`, `Opted out`.
+Side exits at any point: `Research failed`, `Blocked - Compliance`, `Replied - Hot`, `Replied - Warm`, `Replied - Cold`, `Opted out`, `Demo booked`, `Demo done`, `Closed - Demo booked` (WF4, from a Google Calendar booking through the demo link; no automatic mail is sent at these stages).
 
 Leads added by hand need `Lead ID`, `Company`, `Website`, `Country = Turkey` and `Stage = New`; WF1 picks them up the next weekday morning.
 
@@ -56,7 +56,7 @@ One header row and one data row (row 2). Every workflow reads this row at the st
 | E | Opt-out TR | Turkish opt-out sentence appended to every email |
 | F | Opt-out EN | English opt-out sentence |
 | G | Nil Email | Manager's address for approval requests, Hot alerts, summaries and reports |
-| H | Sheet URL | Link to this sheet, included in notifications |
+| H | Sheet URL | Link to this sheet; notifications use it only when `Dashboard URL` (V) is empty |
 | I | HubSpot Monthly Limit | Optional, default 3000 |
 | J | HubSpot Pause Percent | Optional, default 80. WF3 pauses first emails when the estimated month's actions reach this share of the limit |
 | K | Test Email | **Test mode switch.** While it holds an address, WF3 sends every first email (and creates the HubSpot contact) to that address instead of the lead. Clear it before going live |
@@ -69,6 +69,8 @@ One header row and one data row (row 2). Every workflow reads this row at the st
 | R | SMTP From | Sender used by the SMTP nodes, currently `Texprove <marketing@texprove.com>`. Only read when Mail Provider is `SMTP` |
 | S | Seed Email | Inbox-placement check (WF3). Every `Seed Every` first emails, an identical copy of the last one is sent here so you can see whether it lands in Inbox or Spam. Empty = off. Currently `mowassirnoor01@gmail.com` |
 | T | Seed Every | How many first emails between copies, default 12 |
+| U | Target Countries | Countries WF0 searches, comma-separated (Turkey, Bangladesh, Vietnam, Malaysia, Brazil). Empty = Turkey. The admin sets it on the dashboard's Settings page |
+| V | Dashboard URL | Base URL of the approval dashboard, currently `https://dash.mowassirnoor.tech`. Telegram and email notifications link to the matching dashboard page (First emails, Follow-ups, Replies, LinkedIn, Home). Empty = they link to `Sheet URL` instead |
 
 Columns K to T may be empty; the matching channel is then skipped or, for Test Email, real sending is enabled.
 
@@ -89,3 +91,15 @@ Every workflow appends one row per decision (company found, research, compliance
 Headers: `Email | Domain | Reason | Date`
 
 One row per address or company domain that must never be contacted: İYS opt-out ("ret") notices, bounces, manual do-not-contact requests. WF2 blocks matching leads, WF3 refuses to send to them, WF5 skips their follow-ups. The tab can be empty but must exist.
+
+## Tab `Campaigns`
+
+Headers: `Row ID | Campaign | Name | Email | Company | Lead ID | Language | Subject | Body | Send On | Status | Sent At | Message ID | Note`
+
+One row per recipient of a one-off mail (webinar invitation, announcement). Written by the dashboard's Campaigns page and by the workflow "Campaign emails (one-off mails)". It is separate from the Leads tab: stages and follow-ups do not change.
+
+- **Body** is greeting, text and sign-off, already filled in for that person. The signature and the opt-out sentence (by Language, TR or EN) are added from Settings when the email is sent.
+- **Send On** is Istanbul time: empty = as soon as possible, `2026-12-22` = 09:00 that day, `2026-12-22 14:30` = that time.
+- **Status**: `Draft` (saved, not sent), `Ready` (will be sent when Send On is reached; no further approval), `Sending`, `Sent`, `Test` / `Test sent` (only sent by a manual run), `Cancelled`, `Failed: …` and `Skipped: …` with the reason. Sending a campaign again retries its `Draft`, `Ready` and `Failed` rows only.
+- A row left on `Sending` means the run broke off around the send. It is never sent again by itself; check the mailbox's Sent folder before setting it back to `Ready`.
+- Skipped at send time: addresses or domains on Suppression, anyone who already got the same campaign, rows without subject or body, rows more than 2 days overdue.

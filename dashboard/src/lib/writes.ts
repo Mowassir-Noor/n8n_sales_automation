@@ -1,12 +1,13 @@
 // The checks and n8n calls behind every write, shared by the page API routes and the MCP tools.
 // Callers do authentication, Origin check, rate limit and body validation first.
 import type { z } from "zod";
+import { campaignEmail, reviewRecipients, sendOnErrors, textErrors, tooMany } from "./campaigns";
 import { json, relay } from "./http";
-import { getStatus, postLeadAction, postSettings, postSocial, postSuppression } from "./n8n";
+import { getStatus, postCampaign, postLeadAction, postSettings, postSocial, postSuppression } from "./n8n";
 import { findLead, testSentList } from "./queues";
 import { canDoLeadAction } from "./roles";
 import { checkLeadAction, checkSettingsWrite } from "./rules";
-import type { leadActionSchema, settingsWriteSchema, socialWriteSchema, suppressionWriteSchema } from "./schemas";
+import type { campaignWriteSchema, leadActionSchema, settingsWriteSchema, socialWriteSchema, suppressionWriteSchema } from "./schemas";
 import { suppressionAddErrors } from "./schemas";
 import { invalidate, patchLead, readSnapshot } from "./snapshot";
 import type { SessionUser, Settings } from "./types";
@@ -88,4 +89,33 @@ export async function socialWrite(user: SessionUser, body: z.infer<typeof social
   const r = await postSocial({ ...body, actor: user.email, actorRole: user.role });
   if (r.status !== 422 && r.status !== 403) invalidate();
   return relay(r);
+}
+
+/**
+ * Campaigns: create (as draft, or ready to go), send / re-time, cancel. No approval step: Ready rows are sent by the
+ * n8n workflow "Campaign emails (one-off mails)". People who must not be emailed are left out here and listed in `excluded`.
+ */
+export async function campaignWrite(user: SessionUser, body: z.infer<typeof campaignWriteSchema>): Promise<Response> {
+  const actor = { actor: user.email, actorRole: user.role };
+  const timeErrors = body.action === "cancel" ? [] : sendOnErrors(body.sendOn);
+  if (body.action !== "create") {
+    if (timeErrors.length) return json({ status: 422, errors: timeErrors }, 422);
+    return relay(await postCampaign({ ...body, ...actor }));
+  }
+  const errors = [...textErrors(body.texts), ...(body.draft ? [] : timeErrors)];
+  if (errors.length) return json({ status: 422, errors }, 422);
+  const snap = await readSnapshot({ fresh: true });
+  if (snap.status !== 200 || snap.body.stale) return json({ status: 503, error: NO_SHEET }, 503);
+  const reviewed = reviewRecipients(body.recipients, body.texts, snap.body);
+  const included = reviewed.filter((r) => !r.excluded.length);
+  const excluded = reviewed.filter((r) => r.excluded.length).map((r) => ({ email: r.email, why: r.excluded.join(", ") }));
+  if (!included.length) return json({ status: 422, errors: ["Nobody on the list can be emailed:", ...excluded.slice(0, 20).map((e) => `${e.email}: ${e.why}`)] }, 422);
+  const many = tooMany(included.length);
+  if (many) return json({ status: 422, errors: [many] }, 422);
+  const rows = included.map((r) => {
+    const mail = campaignEmail(r, body.texts);
+    return { Name: r.name, Email: r.email, Company: r.company, "Lead ID": r.leadId, Language: r.language, Subject: mail.subject, Body: mail.body };
+  });
+  const res = await postCampaign({ action: "create", campaign: body.campaign, draft: body.draft, sendOn: body.draft ? "" : body.sendOn, requestId: body.requestId, rows, ...actor });
+  return res.status === 200 ? json({ ...res, excluded }) : relay(res);
 }

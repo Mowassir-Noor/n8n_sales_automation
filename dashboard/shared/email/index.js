@@ -5,3 +5,6 @@ export { checkDraft, fixAddressLineBreak, complianceIssues, nilRuleIssues, sensi
 export { checkFollowup, followupNilRuleIssues, followupSensitiveIssues } from './checkFollowup.js';
 export { recipientFor, firstEmailSubject, followupSubject, isSuppressed } from './recipient.js';
 export { hashText, hashFirst, hashFollowup } from './hash.js';
+export {
+  CAMPAIGN_HEADERS, CAMPAIGN_MAX_RECIPIENTS, CAMPAIGN_MAX_OVERDUE_MS, fillCampaign, unknownPlaceholders, campaignText, sendOnMs,
+} from './campaign.js';

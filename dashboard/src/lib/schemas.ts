@@ -66,6 +66,26 @@ export const socialWriteSchema = z.object({
   requestId,
 });
 
+const campaignName = z.string().trim().min(1, "Give the campaign a name").max(120);
+const campaignText = z.object({ subject: text(500), body: text() });
+const sendOn = z.string().trim().max(20);
+export const campaignWriteSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("create"),
+    campaign: campaignName,
+    texts: z.object({ TR: campaignText.optional(), EN: campaignText.optional() }),
+    recipients: z.array(z.object({
+      name: z.string().trim().max(200), email: z.string().trim().toLowerCase().max(320), company: z.string().trim().max(300),
+      leadId: z.string().trim().max(50), language: z.enum(["TR", "EN"]),
+    })).min(1, "There are no recipients").max(1000),
+    draft: z.boolean(),
+    sendOn,
+    requestId,
+  }),
+  z.object({ action: z.literal("send"), campaign: campaignName, sendOn, requestId }),
+  z.object({ action: z.literal("cancel"), campaign: campaignName, requestId }),
+]);
+
 const intParam = (min: number, max: number) =>
   z.preprocess((x) => (x === undefined || x === "" ? undefined : Number(x)), z.number().int().min(min).max(max).optional());
 

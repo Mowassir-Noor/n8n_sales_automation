@@ -16,6 +16,7 @@ const T = {
     { href: "/followups", label: "Follow-ups" },
     { href: "/replies", label: "Replies" },
     { href: "/leads", label: "Leads" },
+    { href: "/campaigns", label: "Campaigns" },
     { href: "/settings", label: "Settings" },
     { href: "/suppression", label: "Suppression" },
     { href: "/social", label: "LinkedIn" },

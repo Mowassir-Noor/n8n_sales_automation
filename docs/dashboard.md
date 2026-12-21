@@ -29,13 +29,13 @@ Contents:
 browser ──HTTPS──> Caddy ──> dashboard (Next.js, port 3000)
                                │  Docker network only, header X-Dash-Key
                                v
-                             n8n: five "DB - …" webhook workflows ──> Google Sheet "Texprove Leads"
+                             n8n: seven "DB - …" webhook workflows ──> Google Sheet "Texprove Leads"
                              n8n: WF0 … WF6 (unchanged) ──> sheet, mailbox, HubSpot, Telegram
 ```
 
 - **Caddy** (already on the server) serves `dash.mowassirnoor.tech` and passes it to the dashboard container. It also refuses the dashboard's webhook paths on the public n8n address, so they can only be reached from inside the server.
 - **The dashboard** holds no Google, mail or HubSpot credential. Sign-in is with Google; only addresses listed in `APPROVER_EMAILS` or `ADMIN_EMAILS` get in.
-- **Five n8n workflows** form the dashboard's API. They read and write the sheet with the existing `Google Sheets account` credential, check the same rules as WF2, WF3 and WF5 before writing, and append a `Log` row for every change:
+- **Seven n8n workflows** form the dashboard's API. They read and write the sheet with the existing `Google Sheets account` credential, check the same rules as WF2, WF3 and WF5 before writing, and append a `Log` row for every change:
 
 | Workflow | Webhook paths (`/webhook/dash/…`) | Does |
 | --- | --- | --- |
@@ -44,6 +44,8 @@ browser ──HTTPS──> Caddy ──> dashboard (Next.js, port 3000)
 | DB - Settings | `settings` | Writes allowed Settings fields |
 | DB - Lists | `suppression`, `social` | Adds or removes Suppression rows; updates Social (LinkedIn) rows |
 | DB - Status | `status` | Recent runs of WF0 to WF6 and whether WF3 or WF5 is running right now (uses the n8n API key, which stays in n8n) |
+| DB - Campaigns | `campaigns` | Reads the Campaigns tab |
+| DB - Campaign action | `campaign` | Creates, sends, reschedules or stops a campaign (one-off mail) |
 
 Two roles:
 
@@ -52,6 +54,7 @@ Two roles:
 | Queue, leads, replies, activity | yes | yes |
 | Approve, edit, reject first emails and follow-ups | yes | yes, marked "(admin)" in the Log |
 | Opt-out, add to Suppression | yes | yes |
+| Create, send and stop campaigns (one-off mails) | yes | yes |
 | Remove a Suppression row | no | yes |
 | Sender, address, opt-out sentences, Nil Email, Telegram chat ID | yes | yes |
 | Test Email / go-live, HubSpot limits, Seed Email and Seed Every | no | yes |
@@ -111,9 +114,9 @@ In n8n at https://n8n.mowassirnoor.tech:
    - API Key: the key from step 3
    - Base URL: `http://localhost:5678/api/v1` (n8n calling itself inside its container; `https://n8n.mowassirnoor.tech/api/v1` also works)
 
-### Step 4. The five DB workflows **[You or Claude]**
+### Step 4. The DB workflows **[You or Claude]**
 
-The five workflows already exist on n8n.mowassirnoor.tech in the folder **Dashboard** (inactive): DB - Read `b3SogIDzguU5WnmR`, DB - Status `eklqnG8SJQQAcdcl`, DB - Settings `dEUqnS08f5NowmGD`, DB - Lists `zcMol8T7wdDlQtFT`, DB - Lead action `AdVONuJtZh6taVjk` (open `https://n8n.mowassirnoor.tech/workflow/<id>`). Every Google Sheets node already has `Google Sheets account` attached. On another server, import them: **Workflows → ⋯ → Import from File**, one file at a time, from the `DB-*.json` files at the root of the repo. Put them in their own folder, for example `Dashboard`.
+The five workflows already exist on n8n.mowassirnoor.tech in the folder **Dashboard** (inactive): DB - Read `b3SogIDzguU5WnmR`, DB - Status `eklqnG8SJQQAcdcl`, DB - Settings `dEUqnS08f5NowmGD`, DB - Lists `zcMol8T7wdDlQtFT`, DB - Lead action `AdVONuJtZh6taVjk`; since 2026-12-22 also DB - Campaigns `1cTeQV0Vg4tGlieY` and DB - Campaign action `93fWQktC6NblQFte`, both active (open `https://n8n.mowassirnoor.tech/workflow/<id>`). Every Google Sheets node already has `Google Sheets account` attached. On another server, import them: **Workflows → ⋯ → Import from File**, one file at a time, from the `DB-*.json` files at the root of the repo. Put them in their own folder, for example `Dashboard`.
 
 Then open each one and attach credentials:
 
@@ -124,6 +127,8 @@ Then open each one and attach credentials:
 | DB - Settings | `Dashboard key` | `Google Sheets account` | – |
 | DB - Lists | `Dashboard key` | `Google Sheets account` | – |
 | DB - Status | `Dashboard key` | – | `n8n API` |
+| DB - Campaigns | `Dashboard key` | `Google Sheets account` | – |
+| DB - Campaign action | `Dashboard key` | `Google Sheets account` | – |
 
 Every Webhook node must have **Authentication = Header Auth** with `Dashboard key` selected. In each workflow's **Settings**, check **Timezone** is `Europe/Istanbul`.
 
@@ -342,5 +347,7 @@ The Telegram and email notifications carry a link straight to the right page (ne
 **Hot replies.** When a company answers with interest, it appears at the top of **Replies** and on the home page, with what they wrote and a link to the email. Answer them from the mailbox yourself (the system never answers prospects). Then press **Mark handled** so it leaves the list. If the system put a reply in the wrong group (Hot, Warm, Cold, Not interested), you can change it there.
 
 **Someone asks not to be contacted.** Open the company and press **Opt out**. They are never emailed again. To block a whole address or domain, add it on the **Suppression** page.
+
+**One-off mails (webinar invitations, announcements).** Open **Campaigns** and press the button for a new one. Give it a name, write the subject and text in Turkish, English or both (`{name}` and `{company}` are filled in per person; the signature and opt-out line are added for you), then pick leads or paste or upload a list (Excel or CSV). The preview shows each email and marks people who are suppressed or bounced (they are left out) and people never contacted before. Then save it as a draft, send it now, or choose a date and time. There is no separate approval: pressing send is the go. Emails go out about 3 minutes apart. **Stop** cancels everything not sent yet.
 
 **If something looks wrong.** A yellow "out of date" bar means the system behind the dashboard is not answering; wait a few minutes, nothing is lost. "This changed since you opened it" means someone else changed the same company; read the new version and try again. Every change you make is recorded with your name in the activity log.

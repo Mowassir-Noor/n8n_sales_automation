@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import {
   checkDraft, checkFollowup, fixAddressLineBreak, isSuppressed, hashFirst, hashFollowup, hashText,
 } from "../shared/email/index.js";
+import { fakeNow, runNode } from "../n8n/tests/harness.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.MOCK_N8N_PORT || process.env.PORT || 5679);
@@ -56,6 +57,7 @@ function load() {
     suppression: f.suppression.map((r) => ({ ...r })),
     social: f.social.map((r) => ({ ...r })),
     log: f.log.map((r) => ({ ...r })),
+    campaigns: (f.campaigns || []).map((r) => ({ ...r })),
   };
   dedupe.clear();
 }
@@ -289,6 +291,19 @@ function socialWrite(req) {
   return [200, { ok: true, row: { ...row, row_number: i + 2 } }];
 }
 
+/** Runs the real Code nodes of 'DB - Campaign action' against the in-memory tab. */
+async function campaignWrite(body) {
+  const now = fakeNow(nowIso().slice(0, 19));
+  const [v0] = await runNode("campaigns/validate", { nodes: { Config: [{ route: "campaign", body }] }, now });
+  if (v0.respond) return [v0.status, v0.body];
+  const [p] = await runNode("campaigns/plan", { nodes: { "Validate Request": [v0], "Read Campaigns": db.campaigns.length ? withRows(db.campaigns) : [{}] }, now });
+  if (p.respond) return [p.status, p.body];
+  if (p.next === "append") db.campaigns.push(...p.rows);
+  else for (const u of p.rows) Object.assign(db.campaigns.find((r) => r["Row ID"] === u["Row ID"]), u);
+  db.log.push(p.log);
+  return [200, { ok: true, rows: p.result }];
+}
+
 function logQuery(q) {
   let rows = withRows(db.log);
   if (q.leadId) rows = rows.filter((r) => r["Lead ID"] === q.leadId);
@@ -341,8 +356,10 @@ const routes = {
   suppression: (b) => suppressionWrite(b),
   social: (b) => socialWrite(b),
   status: () => status(),
+  campaigns: () => [200, { ok: true, rows: withRows(db.campaigns) }],
+  campaign: (b) => campaignWrite(b),
 };
-const WRITES = new Set(["lead", "settings", "suppression", "social"]);
+const WRITES = new Set(["lead", "settings", "suppression", "social", "campaign"]);
 
 function send(res, code, body) {
   const s = JSON.stringify(body);
@@ -395,12 +412,12 @@ const server = http.createServer(async (req, res) => {
       for (const [k, e] of dedupe) if (now - e.at > DEDUPE_MS) dedupe.delete(k);
       const hit = dedupe.get(body.requestId);
       if (hit) { code = hit.status; return send(res, hit.status, hit.body); }
-      const [st, out] = routes[path](body);
+      const [st, out] = await routes[path](body);
       dedupe.set(body.requestId, { at: now, status: st, body: out });
       code = st;
       return send(res, st, out);
     }
-    const [st, out] = routes[path](body);
+    const [st, out] = await routes[path](body);
     code = st;
     return send(res, st, out);
   } catch (e) {

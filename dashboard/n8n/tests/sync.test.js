@@ -27,7 +27,7 @@ describe('sync-n8n', () => {
 
   it('build/ is up to date with templates, code and shared files', () => {
     const built = buildAll({ dashboardDir });
-    expect([...built.keys()].sort()).toEqual(['lead-action.workflow.js', 'lists.workflow.js', 'read.workflow.js', 'settings.workflow.js', 'status.workflow.js']);
+    expect([...built.keys()].sort()).toEqual(['campaign-action.workflow.js', 'campaign-sender.workflow.js', 'campaigns.workflow.js', 'lead-action.workflow.js', 'lists.workflow.js', 'read.workflow.js', 'settings.workflow.js', 'status.workflow.js']);
     for (const [name, text] of built) {
       const file = join(dashboardDir, 'n8n', 'build', name);
       expect(existsSync(file), name).toBe(true);

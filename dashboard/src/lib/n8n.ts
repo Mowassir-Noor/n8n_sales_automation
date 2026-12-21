@@ -3,13 +3,13 @@
 // (the DB workflows retry a refused Google Sheets call twice, 5 s apart, so a slow answer can take ~30 s).
 import { env } from "./env";
 import type {
-  LeadRow, LogPage, LogQuery, N8nLeadActionRequest, Role, Settings, SettingsWriteRequest, SocialRow,
+  CampaignRow, LeadRow, LogPage, LogQuery, N8nCampaignRequest, N8nLeadActionRequest, Role, Settings, SettingsWriteRequest, SocialRow,
   SocialWriteRequest, Snapshot, StatusResponse, SuppressionRow, SuppressionWriteRequest,
 } from "./types";
 
 export const N8N_TIMEOUT_MS = 40_000;
 
-export type N8nPath = "snapshot" | "log" | "lead" | "settings" | "suppression" | "social" | "status";
+export type N8nPath = "snapshot" | "log" | "lead" | "settings" | "suppression" | "social" | "status" | "campaigns" | "campaign";
 
 /** Body sent back to the browser. Always carries `status` (same as the HTTP status). */
 export type ApiBody =
@@ -125,3 +125,6 @@ export const postSuppression = (req: SuppressionWriteRequest & Actor) =>
   callN8n("suppression", req) as Promise<Ok<"suppression", SuppressionRow[]> | Fail>;
 export const postSocial = (req: SocialWriteRequest & Actor) =>
   callN8n("social", req) as Promise<Ok<"row", SocialRow> | Fail>;
+export const getCampaigns = () => callN8n("campaigns", {}) as Promise<Ok<"rows", CampaignRow[]> | Fail>;
+export const postCampaign = (req: N8nCampaignRequest & Actor) =>
+  callN8n("campaign", req) as Promise<Ok<"rows", CampaignRow[]> | Fail>;

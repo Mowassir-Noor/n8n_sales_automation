@@ -91,3 +91,15 @@ Every workflow appends one row per decision (company found, research, compliance
 Headers: `Email | Domain | Reason | Date`
 
 One row per address or company domain that must never be contacted: İYS opt-out ("ret") notices, bounces, manual do-not-contact requests. WF2 blocks matching leads, WF3 refuses to send to them, WF5 skips their follow-ups. The tab can be empty but must exist.
+
+## Tab `Campaigns`
+
+Headers: `Row ID | Campaign | Name | Email | Company | Lead ID | Language | Subject | Body | Send On | Status | Sent At | Message ID | Note`
+
+One row per recipient of a one-off mail (webinar invitation, announcement). Written by the dashboard's Campaigns page and by the workflow "Campaign emails (one-off mails)". It is separate from the Leads tab: stages and follow-ups do not change.
+
+- **Body** is greeting, text and sign-off, already filled in for that person. The signature and the opt-out sentence (by Language, TR or EN) are added from Settings when the email is sent.
+- **Send On** is Istanbul time: empty = as soon as possible, `2026-12-22` = 09:00 that day, `2026-12-22 14:30` = that time.
+- **Status**: `Draft` (saved, not sent), `Ready` (will be sent when Send On is reached; no further approval), `Sending`, `Sent`, `Test` / `Test sent` (only sent by a manual run), `Cancelled`, `Failed: …` and `Skipped: …` with the reason. Sending a campaign again retries its `Draft`, `Ready` and `Failed` rows only.
+- A row left on `Sending` means the run broke off around the send. It is never sent again by itself; check the mailbox's Sent folder before setting it back to `Ready`.
+- Skipped at send time: addresses or domains on Suppression, anyone who already got the same campaign, rows without subject or body, rows more than 2 days overdue.

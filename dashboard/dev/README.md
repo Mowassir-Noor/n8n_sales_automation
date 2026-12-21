@@ -32,6 +32,9 @@ curl -XPOST localhost:5679/__mock/state -d '{"reset":true}'         # reload fix
 curl -XPOST localhost:5679/__mock/touch -d '{"leadId":"L001","fields":{"Subject":"changed in the sheet"}}'
 ```
 
+The `campaigns` and `campaign` webhooks run the real Code nodes from `n8n/code/campaigns/`. The mock never sends
+an email: rows that become `Ready` stay `Ready`.
+
 ## 2. `.env.local`
 
 ```bash

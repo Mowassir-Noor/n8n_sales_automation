@@ -8,9 +8,9 @@ interfaces so the parts can be built in parallel. Types live in `src/lib/types.t
 
 | Path (under repo root) | What | Owner |
 | --- | --- | --- |
-| `dashboard/shared/email/*.js` | Pure ESM JS, no deps: `buildHtml.js`, `checkDraft.js`, `checkFollowup.js`, `recipient.js`, `hash.js`, `index.js`, plus `index.d.ts` | shared-email |
+| `dashboard/shared/email/*.js` | Pure ESM JS, no deps: `buildHtml.js`, `checkDraft.js`, `checkFollowup.js`, `recipient.js`, `hash.js`, `campaign.js`, `index.js`, plus `index.d.ts` | shared-email |
 | `dashboard/shared/tests/*.test.js`, `dashboard/scripts/drift.mjs` | Unit, snapshot and drift tests | shared-email |
-| `dashboard/n8n/**`, `dashboard/scripts/sync-n8n.mjs` | n8n Workflow SDK templates and Code-node sources of the five `DB - …` workflows; `sync-n8n.mjs` assembles them (pasting the shared email code) into `dashboard/n8n/build/*.workflow.js` | n8n |
+| `dashboard/n8n/**`, `dashboard/scripts/sync-n8n.mjs` | n8n Workflow SDK templates and Code-node sources of the seven `DB - …` workflows and of 'Campaign emails (one-off mails)'; `sync-n8n.mjs` assembles them (pasting the shared email code) into `dashboard/n8n/build/*.workflow.js` | n8n |
 | `DB-*.json` at repo root | Exports of those workflows after they are created on the server (integrator does this) | integrator |
 | `dashboard/src/lib/**` (except `types.ts`), `dashboard/src/app/api/**`, `dashboard/src/auth.ts`, `dashboard/src/proxy.ts` (or `middleware.ts`), `dashboard/dev/**` | Server side: n8n client, auth, roles, snapshot cache, queue derivation, API routes, mock n8n server with fixtures | backend |
 | `dashboard/src/app/**` pages and layouts (not `api/`), `dashboard/src/components/**`, `dashboard/src/app/globals.css` | All UI | frontend |
@@ -58,6 +58,8 @@ Each workflow ends in "Respond to Webhook" with the HTTP code below. Bodies are 
 | `suppression` | DB - Lists | `SuppressionWriteRequest & { actor, actorRole }` | `{ ok: true, suppression: SuppressionRow[] }` |
 | `social` | DB - Lists (second webhook) | `SocialWriteRequest & { actor, actorRole }` | `{ ok: true, row: SocialRow }` |
 | `status` | DB - Status | `{}` | `StatusResponse` |
+| `campaigns` | DB - Campaigns | `{}` | `{ ok: true, rows: CampaignRow[] }`, every row of the `Campaigns` tab |
+| `campaign` | DB - Campaign action | `campaignWriteSchema & { actor, actorRole }`; `action` = `create`, `send` or `cancel` | `{ ok: true, … }` with the changed rows |
 
 Errors: `409 { conflict: true, row, message }`, `422 { errors: string[] }`, `403 { error }` (role not allowed for this action),
 `500 { error }`. A wrong/missing key is rejected by n8n itself with 403/401.
@@ -88,6 +90,16 @@ workflow static data for 10 minutes and returns the stored response for a repeat
 Log row on every write: `Timestamp = $now.toISO()`, `Workflow = Dashboard`, `Lead ID`, `Company`, `Step = <action>`,
 `Input` = JSON of changed fields' old values, `Output` = JSON of new values (both cut at 3000 chars),
 `Reason = by <actor>` (+ ` (admin)` when actorRole is admin and the action is an approval).
+
+### Campaigns (one-off mails)
+
+`GET /api/campaigns` lists, `POST /api/campaigns` writes (approver and admin). There is no approval step per email:
+`send` (or `create` with a send time) sets the rows to `Ready`, and the n8n workflow 'Campaign emails (one-off mails)'
+sends them. Statuses, `Send On` and the skip rules are in `docs/google-sheet.md`; the shared text rules (`{name}`,
+`{company}`, signature, opt-out, send time) are in `shared/email/campaign.js`. Before a create the server drops
+recipients that must not be mailed and returns them as `excluded`. MCP tools: `list_campaigns`, `get_campaign`,
+`create_campaign` (`send` = `preview` by default and then saves nothing, `draft`, `now` or `yyyy-MM-dd HH:mm`),
+`send_campaign`, `cancel_campaign`.
 
 All sheet writes use RAW value input (Sheets node option `cellFormat: RAW`).
 

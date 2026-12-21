@@ -165,3 +165,19 @@ Two branches from one trigger.
 Nothing is posted to LinkedIn by the workflow.
 
 **Notes:** "Follow-ups sent" counts leads touched in the last 7 days, not individual emails. Reply and opt-out counts rely on WF4 writing Last Updated. Running WF6 twice in a week appends a second set of drafts to `Social`; delete the extras by hand.
+
+---
+
+## Campaign emails (one-off mails)
+
+Sends one-off mails such as webinar invitations, separate from WF0 to WF7. Source: `dashboard/n8n/build/campaign-sender.workflow.js`; the version from 2026-12-21 ran weekdays at 09:00 and matched Send On by date only.
+
+**Runs:** every 3 minutes, any day; or by hand (then only rows with Status `Test`).
+
+1. **Read Campaigns** → **Anything due?** (Code) stops the run when no `Ready` row has reached its Send On.
+2. **Read Settings**, **Read Suppression** → **Prepare emails** (Code) skips addresses that must not be mailed and prepares ONE email: Body + signature + opt-out, in the same HTML as WF3.
+3. **Mark Sending** → **Send Email (SMTP)** → **Mark Sent** or **Mark Failed**; skipped rows get their reason through **Mark Skipped**.
+
+There is no approval step: `Ready` is the go. The Campaigns page in the dashboard (or Claude through its connector) creates the rows, shows who is suppressed, bounced or never contacted before, and can stop what has not been sent yet.
+
+**Notes:** replies and bounces to a campaign are not matched to campaign rows; WF4 matches replies to leads as before. Campaign mails are not counted in WF3's daily limit.

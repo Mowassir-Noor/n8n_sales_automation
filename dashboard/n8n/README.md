@@ -1,6 +1,7 @@
 # n8n workflows for the dashboard (`DB - …`)
 
-Five n8n workflows form the dashboard's API. The app calls them on the Docker network with
+Seven n8n workflows form the dashboard's API; an eighth source here, `campaign-sender`, is the workflow
+'Campaign emails (one-off mails)' that sends what the Campaigns page prepares. The app calls them on the Docker network with
 `POST ${N8N_INTERNAL_URL}/webhook/dash/<path>` and the header `X-Dash-Key`. Request and response
 shapes are fixed in `../CONTRACT.md` and `../src/lib/types.ts`. WF0 to WF6 are not touched.
 
@@ -11,6 +12,9 @@ shapes are fixed in `../CONTRACT.md` and `../src/lib/types.ts`. WF0 to WF6 are n
 | DB - Settings | `dash/settings` | Changes fields of Settings row 2, per role, with validation and the expect check; go-live rule |
 | DB - Lists | `dash/suppression`, `dash/social` | Suppression add / admin remove; Social row update |
 | DB - Status | `dash/status` | Last 20 executions of each of WF0..WF6, recent error messages, whether WF3 / WF5 are running |
+| DB - Campaigns | `dash/campaigns` | Every row of the `Campaigns` tab, read-only |
+| DB - Campaign action | `dash/campaign` | Creates a campaign, sends or reschedules it, or stops it; checks, Log row, requestId dedupe. Sends no email itself |
+| Campaign emails (one-off mails) | none (every 3 minutes) | Sends the due `Ready` rows, one per run. In folder Texprove Sales |
 
 ## Layout
 
@@ -119,6 +123,22 @@ Date = today in Istanbul (yyyy-MM-dd); an Email or Domain already on the list is
 -> `Get Recent Errors` (3 failed runs per workflow, with data for the error message) -> `Get Running Executions`
 -> `Shape Status` -> `Respond`. All three n8n API nodes continue on error; if every `Get Executions` call
 failed the answer is 500. `executions` is newest first, up to 20 per workflow (the app may cut it).
+
+### DB - Campaigns
+`Webhook Campaigns` -> `Config` -> `Read Campaigns` -> `Build List` -> `Respond`.
+
+### DB - Campaign action
+`Webhook Campaign` -> `Config` -> `Validate Request` -> `Respond Now?` -> `Read Campaigns` -> `Plan Campaign` -> `Campaign Step`
+(respond, append new rows, or update changed rows) -> Log row -> `Finish` -> `Respond`. Only unsent `Draft` and `Ready` rows
+are changed (`send` also retries `Failed` ones); rows that are `Sending`, sent or skipped stay as they are.
+
+### Campaign emails (one-off mails)
+Every 3 minutes (and by hand): `Read Campaigns` -> `Anything due?` -> `Read Settings` -> `Read Suppression` -> `Prepare emails`
+-> `OK to send?` -> `Mark Sending` -> `To send` -> `Send Email (SMTP)` -> `Mark Sent` / `Mark Failed`; rows that must not be
+mailed go to `Mark Skipped`. One email per run gives the 3-minute gap. A run with nothing due reads one tab and stops.
+A row is marked `Sending` before the mail goes out and is never picked up again, so a crash cannot send twice. A manual
+run sends only rows with Status `Test`. While Settings `Test Email` is filled, everything goes there.
+The error workflow is set on the server, not in the source.
 
 ## Staging copy
 

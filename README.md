@@ -18,6 +18,7 @@ This repository holds the workflow exports in n8n's import format plus the docum
 | `WF5-follow-ups.json` | Drafts follow-ups at day 4 / 10 / 20, approval gate, sends in the same thread, closes silent leads |
 | `WF6-weekly-report.json` | Monday report and three LinkedIn post drafts |
 | `WF7-clickup-sync.json` | Hourly sync of mailed companies to the ClickUp customer list (see [docs/clickup-sync.md](docs/clickup-sync.md)) |
+| `Campaign-emails.json` | Sends one-off mails (webinar invitations) prepared on the dashboard's Campaigns page, one every 3 minutes |
 | `Test-telegram-group-message.json` | One-node manual test that posts to the Telegram alerts group |
 | `docs/workflows.md` | What each workflow does, step by step, what it reads and writes, what to edit |
 | `docs/google-sheet.md` | Sheet tabs, exact column headers, Settings fields, Stage values |
@@ -156,7 +157,7 @@ Built and tested end to end with test addresses in October 2026 (WF2 → WF3 →
 
 ## Export history
 
-- 2026-12-22: added `DB - Campaigns` and `DB - Campaign action` for the dashboard's Campaigns page (one-off mails). The sending workflow's source is `dashboard/n8n/build/campaign-sender.workflow.js`.
+- 2026-12-22: added `DB - Campaigns` and `DB - Campaign action` for the dashboard's Campaigns page (one-off mails). `Campaign-emails.json` is the sending workflow, live since 2026-12-22 10:09 in its every-3-minutes version; its source is `dashboard/n8n/build/campaign-sender.workflow.js`.
 - 2026-11-14: added the five `DB - …` dashboard workflows (created on n8n.mowassirnoor.tech in folder Dashboard, inactive until credentials are attached). WF0–WF6 unchanged.
 - 2026-11-14: re-exported from the new self-hosted server (n8n.mowassirnoor.tech) after the 2026-11-13 changes: company mail (SMTP/IMAP enabled, Gmail nodes disabled), WhatsApp notification nodes removed from WF2, WF4, WF5 and WF6, WF2 greeting rule (company-team greeting when no contact name is known), WF3 inbox-placement copy (`Seed check`, `Send Seed Copy (SMTP)`), and credential names for every node including `Anthropic account 2` on the fallback models.
 - 2026-11-14: WF2, WF4, WF5 and WF6 notifications (Telegram and email) link to the dashboard page for that task, from new Settings column V `Dashboard URL`; they fall back to `Sheet URL` when it is empty.

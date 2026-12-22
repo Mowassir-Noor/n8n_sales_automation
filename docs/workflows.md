@@ -170,7 +170,7 @@ Nothing is posted to LinkedIn by the workflow.
 
 ## Campaign emails (one-off mails)
 
-Sends one-off mails such as webinar invitations, separate from WF0 to WF7. Source: `dashboard/n8n/build/campaign-sender.workflow.js`; the version from 2026-12-21 ran weekdays at 09:00 and matched Send On by date only.
+Sends one-off mails such as webinar invitations, separate from WF0 to WF7. Export: `Campaign-emails.json`; source: `dashboard/n8n/build/campaign-sender.workflow.js`. Live since 2026-12-22 (before that it ran weekdays at 09:00).
 
 **Runs:** every 3 minutes, any day; or by hand (then only rows with Status `Test`).
 
